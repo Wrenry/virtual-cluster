@@ -79,7 +79,7 @@ ansible-playbook -c local -i localhost, ~/virtual-cluster/ansible/site.yml --ask
 
 ## vSphere setup (one time)
 
-1. Fill in `tofu/vsphere.auto.tfvars` with the datacenter, datastore, resource pool, folder and port group names. Create the `hpc` and `hpc/workers` VM folders.
+1. Fill in `tofu/vsphere.auto.tfvars` with the datacenter, datastore, resource pool, folder and distributed port group names (`dvpg-mgmt-202` and `dvpg-hpc-050` on `hpc-vds`). A port group name must be unique in the datacenter, so remove any leftover standard port group with the same name. Create the `hpc` and `hpc/workers` VM folders.
 2. Make an AlmaLinux 9.8 template with `cloud-init` and `open-vm-tools`, and set its name in `tofu/base/head.auto.tfvars` and `tofu/image/image.auto.tfvars`. OpenTofu passes cloud-init its settings through the VMware guestinfo datasource (`guestinfo.metadata` and `guestinfo.userdata`).
 3. For `push-kit`: enable HTTP datastore access on vCenter, and create the `hpc-kit` folder on the datastore. The head node VM gets an empty CD drive from OpenTofu.
 4. On the control VM, `tofu init` each module. Without registry access, put `vmware/vsphere` 2.15.x in a filesystem mirror.

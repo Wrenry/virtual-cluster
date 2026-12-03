@@ -24,13 +24,13 @@ variable "folder" {
 
 variable "mgmt_portgroup" {
   type        = string
-  description = "Port group on the management VLAN (202)"
+  description = "Distributed port group on the management VLAN (202)"
 }
 
 variable "cluster_portgroup" {
   type        = string
-  description = "Port group tagged with the cluster VLAN (50)"
-  default     = "wl-net"
+  description = "Distributed port group tagged with the cluster VLAN (50)"
+  default     = "dvpg-hpc-050"
 }
 
 variable "template" {
