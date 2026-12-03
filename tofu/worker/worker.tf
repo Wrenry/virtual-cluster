@@ -1,80 +1,68 @@
 locals {
-  cfg    = yamldecode(file("${path.module}/../../classes.yml"))
   cls    = lookup(local.cfg.classes, var.class, null)
   prefix = "vc-${var.class}-${var.request_id}"
+  names  = [for i in range(var.node_count) : format("%s-%03d", local.prefix, i + 1)]
 }
 
-variable "request_id" {
-  type        = string
-  description = "Four-digit request ID, e.g. 0001"
-}
+resource "vsphere_virtual_machine" "worker" {
+  count            = var.node_count
+  name             = local.names[count.index]
+  folder           = "${var.folder}/workers"
+  resource_pool_id = data.vsphere_resource_pool.pool.id
+  datastore_id     = data.vsphere_datastore.ds.id
 
-variable "class" {
-  type        = string
-  description = "Worker class from classes.yml: xs, s, m or l"
-}
+  num_cpus             = try(local.cls.vcpu, 1)
+  num_cores_per_socket = try(local.cls.vcpu / local.cls.sockets, 1)
+  memory               = try(local.cls.mem_gb, 1) * 1024
+  # Fully reserved: no swap file, no ballooning, and ESXi refuses to power on
+  # a worker that doesn't fit the pool.
+  memory_reservation_locked_to_max = true
 
-variable "node_count" {
-  type = number
-}
+  guest_id  = data.vsphere_virtual_machine.template.guest_id
+  firmware  = data.vsphere_virtual_machine.template.firmware
+  scsi_type = data.vsphere_virtual_machine.template.scsi_type
 
-variable "worker_template_id" {
-  type        = number
-  description = "VM ID of the sealed golden worker image"
-}
+  network_interface {
+    network_id   = data.vsphere_network.cluster.id
+    adapter_type = "vmxnet3"
+  }
 
-resource "proxmox_virtual_environment_vm" "worker" {
-  count     = var.node_count
-  name      = format("%s-%03d", local.prefix, count.index + 1)
-  node_name = var.node_name
-  tags      = ["hpc", "worker", "req-${var.request_id}", var.class]
+  # Linked clones must keep the template's disk size
+  disk {
+    label            = "disk0"
+    size             = data.vsphere_virtual_machine.template.disks[0].size
+    thin_provisioned = data.vsphere_virtual_machine.template.disks[0].thin_provisioned
+  }
 
   clone {
-    vm_id = var.worker_template_id
-    full  = false
+    template_uuid = data.vsphere_virtual_machine.template.id
+    linked_clone  = true
   }
 
-  agent {
-    enabled = true
+  # cloud-init (VMware guestinfo datasource) sets the hostname; DHCP from the
+  # head node's dnsmasq (no network config here means DHCP on the first NIC),
+  # and hpc-dhcp-refresh re-registers the real name in DNS.
+  extra_config = {
+    "guestinfo.metadata" = base64encode(yamlencode({
+      "instance-id"    = local.names[count.index]
+      "local-hostname" = local.names[count.index]
+    }))
+    "guestinfo.metadata.encoding" = "base64"
+    "guestinfo.userdata" = base64encode(join("\n", ["#cloud-config", yamlencode({
+      users = [{
+        name                = var.admin_user
+        groups              = ["wheel"]
+        ssh_authorized_keys = [var.operator_ssh_pubkey]
+      }]
+      disable_root    = false
+      package_upgrade = false
+    })]))
+    "guestinfo.userdata.encoding" = "base64"
   }
 
-  cpu {
-    cores = try(local.cls.vcpu, 1)
-    type  = "host"
-  }
-
-  memory {
-    dedicated = try(local.cls.mem_gb, 1) * 1024
-    floating  = 0
-  }
-
-  network_device {
-    bridge  = "vmbr0"
-    vlan_id = local.cfg.network.vlan_id
-  }
-
-  initialization {
-    upgrade      = false
-    datastore_id = var.datastore
-
-    ip_config {
-      ipv4 {
-        address = "dhcp"
-      }
-    }
-
-    dns {
-      servers = [local.cfg.network.head_ip]
-      domain  = local.cfg.network.domain
-    }
-
-    user_account {
-      username = var.admin_user
-      keys     = [var.operator_ssh_pubkey]
-    }
-  }
-
-  stop_on_destroy = true
+  # No gateway on the cluster VLAN. Slurm registration is the health check.
+  wait_for_guest_net_routable = false
+  wait_for_guest_net_timeout  = 0
 
   lifecycle {
     precondition {
@@ -93,5 +81,5 @@ resource "proxmox_virtual_environment_vm" "worker" {
 }
 
 output "workers" {
-  value = proxmox_virtual_environment_vm.worker[*].name
+  value = vsphere_virtual_machine.worker[*].name
 }

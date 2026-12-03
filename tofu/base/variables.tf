@@ -1,18 +1,3 @@
-variable "node_name" {
-  type    = string
-  default = "hpc-pve"
-}
-
-variable "template_vm_id" {
-  type    = number
-  default = 9000
-}
-
-variable "datastore" {
-  type    = string
-  default = "vmpool"
-}
-
 variable "head_ip_mgmt" {
   type = string
 }
@@ -31,15 +16,6 @@ variable "dns_domain" {
   default = null
 }
 
-variable "admin_user" {
-  type    = string
-  default = "wren"
-}
-
-variable "operator_ssh_pubkey" {
-  type = string
-}
-
 variable "head_vcpu" {
   type    = number
   default = 4
@@ -47,10 +23,22 @@ variable "head_vcpu" {
 
 variable "head_mem_mb" {
   type    = number
-  default = 8192
+  default = 6144
 }
 
 variable "head_data_gb" {
   type    = number
-  default = 150
+  default = 300
+}
+
+# Static MACs (vSphere's manual range 00:50:56:00:00:00 - 00:50:56:3F:FF:FF)
+# let cloud-init match each NIC exactly, whatever the guest names them.
+variable "head_mac_mgmt" {
+  type    = string
+  default = "00:50:56:00:01:01"
+}
+
+variable "head_mac_cluster" {
+  type    = string
+  default = "00:50:56:00:01:02"
 }
