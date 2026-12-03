@@ -26,10 +26,15 @@ SlurmdTimeout=60
 ReturnToService=2
 SrunPortRange={{ slurm_srun_ports }}
 
-# Elastic workers register themselves as dynamic nodes (slurmd -Z) with their class as a feature.
-MaxNodeCount={{ classes.values() | map(attribute='max_nodes') | sum }}
+# Elastic workers register themselves as dynamic nodes (slurmd -Z) with the
+# feature <set>_<class>, e.g. c1_xs. Each worker set gets one partition per
+# class, named <set>-<class> (c1-xs), so separate workloads stay apart.
+MaxNodeCount={{ worker_sets.values() | map(attribute='classes') | map('dict2items') | flatten | map(attribute='value.max_nodes') | sum }}
 TreeWidth=65533
-{% for name, c in classes.items() %}
-NodeSet=ns_{{ name }} Feature={{ name }}
-PartitionName={{ name }} Nodes=ns_{{ name }} MaxTime=INFINITE State=UP{{ ' Default=YES' if loop.first else '' }}
+{% for set, ws in worker_sets | dictsort %}
+{% set outer = loop %}
+{% for name, c in ws.classes.items() %}
+NodeSet=ns_{{ set }}_{{ name }} Feature={{ set }}_{{ name }}
+PartitionName={{ set }}-{{ name }} Nodes=ns_{{ set }}_{{ name }} MaxTime=INFINITE State=UP{{ ' Default=YES' if outer.first and loop.first else '' }}
+{% endfor %}
 {% endfor %}

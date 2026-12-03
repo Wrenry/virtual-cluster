@@ -35,4 +35,4 @@ fi
 
 createrepo_c -q "$STAGE"
 echo "$(ls "$STAGE"/*.rpm | wc -l) packages, $(du -sh "$STAGE" | cut -f1)"
-echo "Repo staged in $STAGE. Next: base/scripts/push-kit clusters/<team>/cluster.N --repo"
+echo "Repo staged in $STAGE. Next: base/scripts/push-kit clusters/<team> --repo"

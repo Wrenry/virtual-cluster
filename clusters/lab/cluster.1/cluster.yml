@@ -1,28 +1,8 @@
-# Everything that makes this cluster different from the others.
-# The tofu files next to it are symlinks to base/tofu/.
-cluster_name: lab-c1     # VM, folder and Slurm cluster name prefix (lowercase, no dots)
-team: lab
-cluster_index: 1         # unique per site; sets the head node's static MACs
-
-head:
-  mgmt_ip: 172.16.202.55
-  vcpu: 4
-  mem_mb: 6144
-  data_gb: 300
-
-network:
-  vlan_id: 50
-  portgroup: dvpg-hpc-050
-  subnet: 172.16.50.0/24
-  head_ip: 172.16.50.10
-  image_ip: 172.16.50.5
-  domain: hpc.lab
-  dhcp_start: 172.16.50.100
-  dhcp_end: 172.16.50.199
-
-# C240 M4 (2 x E5-2690 v4, 48 GB): 1 GB RAM per vCPU.
-# Every class totals 16 vCPU / 16 GB when the pool is full.
-# sockets: classes larger than one physical socket (14 cores) get 2 so vNUMA matches the host.
+# One worker set (cluster.1 -> c1) under team lab: its own classes, pool and requests.
+# Its workers join the team's Slurm controller as partitions c1-<class>.
+# C240 M4 (2 x E5-2690 v4, 48 GB): 1 GB RAM per vCPU; every class fills the same
+# 16 vCPU / 16 GB pool. sockets: classes larger than one physical socket (14 cores)
+# get 2 so vNUMA matches the host.
 pool:
   vcpu_cap: 16
   mem_gb_cap: 16

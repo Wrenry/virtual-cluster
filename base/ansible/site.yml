@@ -1,14 +1,29 @@
 ---
-- name: Configure the head node
+- name: Configure the team's head node
   hosts: all
   become: true
   vars_files:
-    - "{{ playbook_dir }}/../cluster.yml"
+    - "{{ playbook_dir }}/../team.yml"
   vars:
     data_disk: /dev/sdb
     data_mount: /srv/nfs
     data_label: HPCDATA
     cluster_domain: "{{ network.domain }}"
+  pre_tasks:
+    # push-kit puts each worker set's cluster.yml on the disc as sets/<set>.yml
+    # (cluster.1 -> sets/c1.yml). Each set becomes its own Slurm partitions.
+    - name: Load the team's worker sets
+      ansible.builtin.set_fact:
+        worker_sets: >-
+          {{ worker_sets | default({}) | combine({
+               (item | basename | splitext | first): (lookup('ansible.builtin.file', item) | from_yaml)
+             }) }}
+      loop: "{{ query('ansible.builtin.fileglob', playbook_dir ~ '/../sets/*.yml') | sort }}"
+
+    - name: A team needs at least one worker set
+      ansible.builtin.assert:
+        that: worker_sets is defined and worker_sets | length > 0
+        fail_msg: "No sets/*.yml on the kit. Run push-kit with the team directory."
   roles:
     - storage
     - repo

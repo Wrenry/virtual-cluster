@@ -1,14 +1,14 @@
-# Golden worker image builder, shared by every cluster. It is built on one
-# cluster's VLAN (var.cluster) so that cluster's head node can run
+# Golden worker image builder, shared by every team. It is built on one
+# team's VLAN (var.team) so that team's head node can run
 # base/ansible/image.yml and seal.yml against it. Then, in vCenter, take ONE
 # snapshot of the powered-off VM (linked clones come from it), set its name as
 # worker_template in base/tofu/site.auto.tfvars, and keep the VM:
 #   tofu state rm module.image
 
-variable "cluster" {
+variable "team" {
   type        = string
-  description = "Cluster directory under clusters/, e.g. lab/cluster.1"
-  default     = "lab/cluster.1"
+  description = "Team directory under clusters/, e.g. lab"
+  default     = "lab"
 }
 
 variable "image_name" {
@@ -18,11 +18,11 @@ variable "image_name" {
 
 variable "head_root_pubkey" {
   type        = string
-  description = "Public key of root on that cluster's head node"
+  description = "Public key of root on that team's head node"
 }
 
 locals {
-  cluster = yamldecode(file("${path.module}/../../clusters/${var.cluster}/cluster.yml"))
+  cluster = yamldecode(file("${path.module}/../../clusters/${var.team}/team.yml"))
 }
 
 data "vsphere_network" "cluster" {

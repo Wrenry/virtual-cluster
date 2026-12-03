@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# push-kit (vSphere): builds the HEADKIT ISO for one cluster, uploads it to a
-# datastore over vCenter's HTTPS datastore access, and puts it in that cluster's
+# push-kit (vSphere): builds the HEADKIT ISO for one team, uploads it to a
+# datastore over vCenter's HTTPS datastore access, and puts it in the team's
 # head node CD drive with the vCenter REST API. Needs only curl, jq and xorriso.
+# The kit carries team.yml plus every worker set's cluster.yml (as sets/cN.yml),
+# so re-push after adding or removing a worker set.
 #
-#   base/scripts/push-kit clusters/<team>/cluster.N [--repo]
+#   base/scripts/push-kit clusters/<team> [--repo]
 #
 # With --repo it also carries the offline package repo staged by build-repo.
 set -euo pipefail
@@ -12,29 +14,29 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO"
 source "$HOME/.tofu-env"   # VSPHERE_SERVER, VSPHERE_USER, VSPHERE_PASSWORD
 
-CLUSTER_DIR="${1:-}"
-if [ -z "$CLUSTER_DIR" ] || [ ! -f "$CLUSTER_DIR/cluster.yml" ]; then
-  echo "Usage: $0 clusters/<team>/cluster.N [--repo]" >&2
+TEAM_DIR="${1:-}"
+if [ -z "$TEAM_DIR" ] || [ ! -f "$TEAM_DIR/team.yml" ]; then
+  echo "Usage: $0 clusters/<team> [--repo]" >&2
   exit 1
 fi
-CLUSTER_DIR="${CLUSTER_DIR%/}"
+TEAM_DIR="${TEAM_DIR%/}"
 
 # Site names come from the tofu settings, so they are set in one place
 SITE="base/tofu/site.auto.tfvars"
 tfvar() { sed -n "s/^$1 *= *\"\(.*\)\"/\1/p" "$SITE"; }
-CLUSTER_NAME="$(sed -n 's/^cluster_name: *\([a-z0-9-]*\).*/\1/p' "$CLUSTER_DIR/cluster.yml")"
+TEAM_NAME="$(sed -n 's/^team_name: *\([a-z0-9-]*\).*/\1/p' "$TEAM_DIR/team.yml")"
 
 DC="${DC:-$(tfvar datacenter)}"     # datacenter name (inventory path if nested in folders)
 DS="${DS:-$(tfvar datastore)}"      # datastore that holds the kit ISOs
 DS_DIR="${DS_DIR:-hpc-kit}"         # folder on that datastore (create it once by hand)
-HEAD_VM="${HEAD_VM:-${CLUSTER_NAME}-head}"
+HEAD_VM="${HEAD_VM:-${TEAM_NAME}-head}"
 VC="https://${VSPHERE_SERVER}"
 
 WITH_REPO=0
 SUFFIX=""
 if [ "${2:-}" = "--repo" ]; then WITH_REPO=1; SUFFIX="-repo"; fi
 
-NAME="${CLUSTER_NAME}-kit-$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD)${SUFFIX}.iso"
+NAME="${TEAM_NAME}-kit-$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD)${SUFFIX}.iso"
 TMP="$(mktemp -d)"
 SID=""
 cleanup() {
@@ -54,8 +56,18 @@ NETRC="${TMP}/netrc"
 # --- Build the ISO --------------------------------------------------------
 STAGE="${TMP}/stage"
 mkdir -p "$STAGE"
-# Same layout on the disc as always: cluster.yml next to ansible/, bin/head and jobs
-cp -a "$CLUSTER_DIR/cluster.yml" "$STAGE/cluster.yml"
+# team.yml next to ansible/, bin/head and jobs; each worker set as sets/cN.yml
+cp -a "$TEAM_DIR/team.yml" "$STAGE/team.yml"
+mkdir -p "$STAGE/sets"
+for d in "$TEAM_DIR"/cluster.*/; do
+  [ -f "$d/cluster.yml" ] || continue
+  n="$(basename "$d")"; n="${n#cluster.}"
+  cp -a "$d/cluster.yml" "$STAGE/sets/c${n}.yml"
+done
+if ! ls "$STAGE"/sets/*.yml >/dev/null 2>&1; then
+  echo "No worker sets (cluster.N/cluster.yml) under $TEAM_DIR." >&2
+  exit 1
+fi
 cp -a base/ansible "$STAGE/ansible"
 mkdir -p "$STAGE/bin"
 cp -a base/head "$STAGE/bin/head"

@@ -1,0 +1,20 @@
+# One team: its head node (slurmctld, DHCP/DNS, NFS) and its cluster VLAN.
+# Worker sets live in cluster.N/ next to this file and share this head and VLAN.
+team_name: lab         # VM, folder and Slurm cluster name prefix (lowercase, no dots)
+team_index: 1          # unique per site; sets the head node's static MACs
+
+head:
+  mgmt_ip: 172.16.202.55
+  vcpu: 4
+  mem_mb: 6144
+  data_gb: 300
+
+network:
+  vlan_id: 50
+  portgroup: dvpg-hpc-050
+  subnet: 172.16.50.0/24
+  head_ip: 172.16.50.10
+  image_ip: 172.16.50.5
+  domain: hpc.lab
+  dhcp_start: 172.16.50.100
+  dhcp_end: 172.16.50.199
