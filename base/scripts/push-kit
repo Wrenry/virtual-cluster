@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# push-kit (vSphere): builds the HEADKIT ISO for one cluster, uploads it to a
+# datastore over vCenter's HTTPS datastore access, and puts it in that cluster's
+# head node CD drive with the vCenter REST API. Needs only curl, jq and xorriso.
+#
+#   base/scripts/push-kit clusters/<team>/cluster.N [--repo]
+#
+# With --repo it also carries the offline package repo staged by build-repo.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$REPO"
+source "$HOME/.tofu-env"   # VSPHERE_SERVER, VSPHERE_USER, VSPHERE_PASSWORD
+
+CLUSTER_DIR="${1:-}"
+if [ -z "$CLUSTER_DIR" ] || [ ! -f "$CLUSTER_DIR/cluster.yml" ]; then
+  echo "Usage: $0 clusters/<team>/cluster.N [--repo]" >&2
+  exit 1
+fi
+CLUSTER_DIR="${CLUSTER_DIR%/}"
+
+# Site names come from the tofu settings, so they are set in one place
+SITE="base/tofu/site.auto.tfvars"
+tfvar() { sed -n "s/^$1 *= *\"\(.*\)\"/\1/p" "$SITE"; }
+CLUSTER_NAME="$(sed -n 's/^cluster_name: *\([a-z0-9-]*\).*/\1/p' "$CLUSTER_DIR/cluster.yml")"
+
+DC="${DC:-$(tfvar datacenter)}"     # datacenter name (inventory path if nested in folders)
+DS="${DS:-$(tfvar datastore)}"      # datastore that holds the kit ISOs
+DS_DIR="${DS_DIR:-hpc-kit}"         # folder on that datastore (create it once by hand)
+HEAD_VM="${HEAD_VM:-${CLUSTER_NAME}-head}"
+VC="https://${VSPHERE_SERVER}"
+
+WITH_REPO=0
+SUFFIX=""
+if [ "${2:-}" = "--repo" ]; then WITH_REPO=1; SUFFIX="-repo"; fi
+
+NAME="${CLUSTER_NAME}-kit-$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD)${SUFFIX}.iso"
+TMP="$(mktemp -d)"
+SID=""
+cleanup() {
+  if [ -n "$SID" ]; then
+    curl -sS -o /dev/null -X DELETE -H "vmware-api-session-id: ${SID}" "${VC}/api/session" || true
+  fi
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+# Credentials go to curl through a mode-600 netrc file, never on the command
+# line, so the password does not show up in ps. (No spaces in the password.)
+NETRC="${TMP}/netrc"
+( umask 077; printf 'machine %s login %s password %s\n' \
+    "$VSPHERE_SERVER" "$VSPHERE_USER" "$VSPHERE_PASSWORD" > "$NETRC" )
+
+# --- Build the ISO --------------------------------------------------------
+STAGE="${TMP}/stage"
+mkdir -p "$STAGE"
+# Same layout on the disc as always: cluster.yml next to ansible/, bin/head and jobs
+cp -a "$CLUSTER_DIR/cluster.yml" "$STAGE/cluster.yml"
+cp -a base/ansible "$STAGE/ansible"
+mkdir -p "$STAGE/bin"
+cp -a base/head "$STAGE/bin/head"
+if [ -d base/jobs ]; then cp -a base/jobs "$STAGE/jobs"; fi
+
+if [ "$WITH_REPO" = 1 ]; then
+  REPO_STAGE="$REPO/repo-build/stage"
+  if [ ! -d "$REPO_STAGE/repodata" ]; then
+    echo "No staged repo. Run base/scripts/build-repo first." >&2
+    exit 1
+  fi
+  ln -s "$REPO_STAGE" "$STAGE/hpc-repo"
+fi
+
+ISO="${TMP}/${NAME}"
+echo "Building ${NAME}"
+xorriso -as mkisofs -quiet -joliet-long -follow-links -V HEADKIT -J -R -o "$ISO" "$STAGE"
+echo "ISO size: $(du -h "$ISO" | cut -f1)"
+
+# --- Upload to the datastore (HTTPS datastore access, PUT /folder) --------
+echo "Uploading to [${DS}] ${DS_DIR}/"
+curl -sSf --netrc-file "$NETRC" -H 'Expect:' -o /dev/null \
+  -T "$ISO" "${VC}/folder/${DS_DIR}/${NAME}?dcPath=${DC}&dsName=${DS}"
+
+# --- REST API session ------------------------------------------------------
+SID="$(curl -sSf --netrc-file "$NETRC" -X POST "${VC}/api/session" | jq -r .)"
+api() {
+  curl -sSf -H "vmware-api-session-id: ${SID}" -H 'Content-Type: application/json' "$@"
+}
+
+VM_ID="$(api "${VC}/api/vcenter/vm?names=${HEAD_VM}" | jq -r '.[0].vm // empty')"
+if [ -z "$VM_ID" ]; then
+  echo "No VM named ${HEAD_VM} visible to ${VSPHERE_USER}." >&2
+  exit 1
+fi
+
+CD_ID="$(api "${VC}/api/vcenter/vm/${VM_ID}/hardware/cdrom" | jq -r '.[0].cdrom // empty')"
+if [ -z "$CD_ID" ]; then
+  echo "${HEAD_VM} has no CD-ROM device. Add one in OpenTofu (cdrom block)." >&2
+  exit 1
+fi
+
+# --- Point the CD drive at the new ISO and connect it ----------------------
+echo "Attaching to ${HEAD_VM} (${VM_ID}, CD-ROM ${CD_ID})"
+BODY="$(jq -n --arg f "[${DS}] ${DS_DIR}/${NAME}" \
+  '{backing: {type: "ISO_FILE", iso_file: $f}, start_connected: true}')"
+api -o /dev/null -X PATCH "${VC}/api/vcenter/vm/${VM_ID}/hardware/cdrom/${CD_ID}" -d "$BODY"
+
+STATE="$(api "${VC}/api/vcenter/vm/${VM_ID}/hardware/cdrom/${CD_ID}" | jq -r '.state')"
+if [ "$STATE" != "CONNECTED" ]; then
+  api -o /dev/null -X POST "${VC}/api/vcenter/vm/${VM_ID}/hardware/cdrom/${CD_ID}?action=connect"
+fi
+
+echo "Done. On the head node run: ~/virtual-cluster/bin/head/pull-kit"
