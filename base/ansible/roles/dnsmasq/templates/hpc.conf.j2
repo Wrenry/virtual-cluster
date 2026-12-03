@@ -1,0 +1,25 @@
+# Managed by Ansible, do not edit by hand
+interface={{ vlan_iface }}
+bind-dynamic
+domain-needed
+bogus-priv
+no-hosts
+no-resolv
+domain={{ cluster_domain }}
+local=/{{ cluster_domain }}/
+expand-hosts
+host-record=hpc-head.{{ cluster_domain }},{{ network.head_ip }}
+
+# Dynamic pool for workers; their hostnames (from cloud-init) go into DNS automatically
+{# Netmask from the subnet's prefix (works for /24 in the lab and /16 in production) #}
+{% set plen = network.subnet.split('/')[1] | int %}
+{% set m = 2 ** 32 - 2 ** (32 - plen) %}
+dhcp-range={{ network.dhcp_start }},{{ network.dhcp_end }},{{ (m // 16777216) % 256 }}.{{ (m // 65536) % 256 }}.{{ (m // 256) % 256 }}.{{ m % 256 }},12h
+dhcp-authoritative
+# dnsmasq stops at 1000 leases by default; a /16 team network may hold thousands of workers
+dhcp-lease-max={{ network.dhcp_lease_max | default(16384) }}
+dhcp-hostsdir=/etc/dnsmasq-hosts
+# Empty router option = no default gateway on this isolated VLAN
+dhcp-option=option:router
+dhcp-option=option:dns-server,{{ network.head_ip }}
+dhcp-option=option:ntp-server,{{ network.head_ip }}
