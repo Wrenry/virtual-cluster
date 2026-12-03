@@ -1,1 +1,2 @@
-worker_template_id = 102
+# The sealed golden image (VM or template) with exactly one snapshot
+template = "hpc-worker-image-v3"

@@ -57,9 +57,9 @@
     disablerepo: "*"
     enablerepo: hpc-build
 
-- name: Install slurmd, munge, PMIx, Open MPI, chrony and NFS client from the offline repo only
+- name: Install slurmd, munge, PMIx, Open MPI, chrony, NFS client and VMware tools from the offline repo only
   ansible.builtin.dnf:
-    name: [slurm, slurm-slurmd, munge, pmix, openmpi, chrony, nfs-utils]
+    name: [slurm, slurm-slurmd, munge, pmix, openmpi, chrony, nfs-utils, open-vm-tools]
     state: present
     disablerepo: "*"
     enablerepo: hpc-build
