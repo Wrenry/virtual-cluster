@@ -14,12 +14,6 @@ variable "resource_pool" {
   description = "Resource pool inventory path, e.g. c240/Resources/hpc"
 }
 
-variable "folder" {
-  type        = string
-  description = "Parent VM folder; each cluster creates <folder>/<cluster_name> under it"
-  default     = "hpc"
-}
-
 variable "mgmt_portgroup" {
   type        = string
   description = "Distributed port group on the management VLAN"

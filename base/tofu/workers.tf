@@ -1,8 +1,9 @@
 # A worker set root, identical for every set (symlinked into clusters/<team>/cluster.N/).
 # The set's name comes from its directory: cluster.1 -> c1. It uses the team's
 # VLAN and head node (../team.yml), and its own classes, pool and requests
-# (cluster.yml, requests.auto.tfvars.json). Apply the team root first: it
-# creates the team folder this set's folder goes in.
+# (cluster.yml, requests.auto.tfvars.json). Workers go in a folder per set,
+# <vcenter_folder>/hpc/workload/cN, which this root creates inside the premade
+# (not backed up) workload folder. That is the only folder OpenTofu ever creates.
 
 variable "requests" {
   description = "Live worker requests, keyed by four-digit request ID. Edited by the request scripts."
@@ -40,8 +41,14 @@ data "vsphere_virtual_machine" "worker_template" {
   datacenter_id = data.vsphere_datacenter.dc.id
 }
 
+# Read-only lookup: fails the plan if the premade folder is missing
+data "vsphere_folder" "workload" {
+  path = "/${var.datacenter}/vm/${local.team.vcenter_folder}/hpc/workload"
+}
+
+# This set's own folder inside workload. tofu destroy removes it after the workers.
 resource "vsphere_folder" "set" {
-  path          = "${var.folder}/${local.team.team_name}/${local.set_name}"
+  path          = "${trimprefix(data.vsphere_folder.workload.path, "/${var.datacenter}/vm/")}/${local.set_name}"
   type          = "vm"
   datacenter_id = data.vsphere_datacenter.dc.id
 }
@@ -89,6 +96,10 @@ module "workers" {
     disk_size = data.vsphere_virtual_machine.worker_template[0].disks[0].size
     disk_thin = data.vsphere_virtual_machine.worker_template[0].disks[0].thin_provisioned
   }
+}
+
+output "folder" {
+  value = vsphere_folder.set.path
 }
 
 output "set" {

@@ -2,7 +2,6 @@
 datacenter     = "Datacenter"
 datastore      = "c240-lun0"
 resource_pool  = "c240/Resources/hpc"
-folder         = "hpc"
 mgmt_portgroup = "dvpg-mgmt-202"
 mgmt_gateway   = "172.16.202.1"
 dns_servers    = ["172.16.202.4", "172.16.202.5"]

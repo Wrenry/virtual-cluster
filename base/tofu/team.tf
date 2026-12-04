@@ -1,6 +1,8 @@
 # The team root, identical for every team (symlinked into clusters/<team>/).
 # A team owns one head node (slurmctld, DHCP/DNS, NFS) on its own VLAN.
 # Its worker sets live in clusters/<team>/cluster.N/, each with its own state.
+# <vcenter_folder>/hpc/headnode is premade in vCenter (and backed up); the head
+# node goes there. OpenTofu creates no folders here.
 
 locals {
   team = yamldecode(file("${path.module}/team.yml"))
@@ -12,17 +14,16 @@ data "vsphere_network" "team" {
   datacenter_id = data.vsphere_datacenter.dc.id
 }
 
-resource "vsphere_folder" "team" {
-  path          = "${var.folder}/${local.name}"
-  type          = "vm"
-  datacenter_id = data.vsphere_datacenter.dc.id
+# Read-only lookup: fails the plan if the premade folder is missing
+data "vsphere_folder" "headnode" {
+  path = "/${var.datacenter}/vm/${local.team.vcenter_folder}/hpc/headnode"
 }
 
 module "head" {
   source = "../../modules/vsphere/head"
 
   name               = "${local.name}-head"
-  folder             = vsphere_folder.team.path
+  folder             = trimprefix(data.vsphere_folder.headnode.path, "/${var.datacenter}/vm/")
   site               = local.site
   template           = local.base_template
   cluster_network_id = data.vsphere_network.team.id
@@ -48,5 +49,5 @@ output "head" {
 }
 
 output "folder" {
-  value = vsphere_folder.team.path
+  value = trimprefix(data.vsphere_folder.headnode.path, "/${var.datacenter}/vm/")
 }

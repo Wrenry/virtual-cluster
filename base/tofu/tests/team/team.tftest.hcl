@@ -17,7 +17,7 @@ run "head" {
     error_message = "head name wrong"
   }
   assert {
-    condition     = vsphere_folder.team.path == "hpc/lab"
+    condition     = output.folder == "lab/hpc/headnode"
     error_message = "folder wrong"
   }
 }
