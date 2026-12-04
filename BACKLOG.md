@@ -9,7 +9,7 @@ Features and changes planned for the project. Each item has the goal, whether it
 **Goal:** each worker set gets exactly the capacity its team asked for, and no other team can take it. When vSphere refuses to create or power on something because the reservation can't be met, that refusal is the sign that the hardware is oversubscribed.
 
 **Feasible:** yes.
-- Each worker set root creates a `vsphere_resource_pool` under the site pool (resource pools are not folders, so this fits the "OpenTofu creates no folders" rule, but the `tofu` role needs Resource > Create pool on the site pool), with `memory_expandable = false` and `cpu_expandable = false`:
+- Each worker set root creates a `vsphere_resource_pool` under the site pool (the `tofu` role needs Resource > Create pool on the site pool), with `memory_expandable = false` and `cpu_expandable = false`:
   - `memory_reservation` = the set's `pool.mem_gb_cap` plus per-VM overhead headroom (about 100 MB per possible worker). Without the headroom the last worker fails to power on even when the set is within its cap.
   - `cpu_reservation` = `pool.vcpu_cap` x a MHz-per-vCPU value from `site.auto.tfvars` (2600 MHz on the C240's E5-2690 v4).
   - Limits equal to the reservations, if a team must never burst past what it asked for.
@@ -25,6 +25,6 @@ Features and changes planned for the project. Each item has the goal, whether it
 
 ## Done
 
-- Use the premade vCenter folders (#4). OpenTofu creates no folders. Head nodes go in `<team>/hpc/headnode`, which is backed up. Workers and the image builder go in `<team>/hpc/workload`, which backups skip. Both folders are looked up read-only, and `team.yml` sets `vcenter_folder`.
+- Use the premade vCenter folders (#4). Head nodes go in `<team>/hpc/headnode`, which is backed up. The image builder goes in `<team>/hpc/workload`, which backups skip. Both are looked up read-only, and `team.yml` sets `vcenter_folder`. The only folders OpenTofu creates are one per worker set, `<team>/hpc/workload/cN`, which holds that set's workers. The `tofu` role has Folder > Create/Delete on `workload` only.
 - Port to vSphere (#1).
 - Restructure for teams: one head node, many worker sets (#3).

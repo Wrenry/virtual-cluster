@@ -1,8 +1,9 @@
 # A worker set root, identical for every set (symlinked into clusters/<team>/cluster.N/).
 # The set's name comes from its directory: cluster.1 -> c1. It uses the team's
 # VLAN and head node (../team.yml), and its own classes, pool and requests
-# (cluster.yml, requests.auto.tfvars.json). Workers go in the premade
-# <vcenter_folder>/hpc/workload folder (not backed up); OpenTofu never creates folders.
+# (cluster.yml, requests.auto.tfvars.json). Workers go in a folder per set,
+# <vcenter_folder>/hpc/workload/cN, which this root creates inside the premade
+# (not backed up) workload folder. That is the only folder OpenTofu ever creates.
 
 variable "requests" {
   description = "Live worker requests, keyed by four-digit request ID. Edited by the request scripts."
@@ -45,6 +46,13 @@ data "vsphere_folder" "workload" {
   path = "/${var.datacenter}/vm/${local.team.vcenter_folder}/hpc/workload"
 }
 
+# This set's own folder inside workload. tofu destroy removes it after the workers.
+resource "vsphere_folder" "set" {
+  path          = "${trimprefix(data.vsphere_folder.workload.path, "/${var.datacenter}/vm/")}/${local.set_name}"
+  type          = "vm"
+  datacenter_id = data.vsphere_datacenter.dc.id
+}
+
 # Refuses the plan when the requests don't fit this set's pool or classes.
 resource "terraform_data" "pool_guard" {
   input = var.requests
@@ -77,7 +85,7 @@ module "workers" {
   prefix     = "${local.prefix}-${each.value.class}-${each.key}"
   node_count = each.value.count
   class      = local.set.classes[each.value.class]
-  folder     = trimprefix(data.vsphere_folder.workload.path, "/${var.datacenter}/vm/")
+  folder     = vsphere_folder.set.path
   site       = local.site
   network_id = data.vsphere_network.team.id
   template = {
@@ -91,7 +99,7 @@ module "workers" {
 }
 
 output "folder" {
-  value = trimprefix(data.vsphere_folder.workload.path, "/${var.datacenter}/vm/")
+  value = vsphere_folder.set.path
 }
 
 output "set" {

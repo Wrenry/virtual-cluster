@@ -33,7 +33,7 @@ run "fits" {
     error_message = "naming wrong"
   }
   assert {
-    condition     = output.folder == "lab/hpc/workload"
+    condition     = output.folder == "lab/hpc/workload/c1"
     error_message = "folder wrong"
   }
 }

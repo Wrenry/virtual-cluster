@@ -1,8 +1,8 @@
 # The team root, identical for every team (symlinked into clusters/<team>/).
 # A team owns one head node (slurmctld, DHCP/DNS, NFS) on its own VLAN.
 # Its worker sets live in clusters/<team>/cluster.N/, each with its own state.
-# OpenTofu never creates folders: <vcenter_folder>/hpc/headnode is premade in
-# vCenter (and backed up); the head node goes there.
+# <vcenter_folder>/hpc/headnode is premade in vCenter (and backed up); the head
+# node goes there. OpenTofu creates no folders here.
 
 locals {
   team = yamldecode(file("${path.module}/team.yml"))

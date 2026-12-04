@@ -27,7 +27,7 @@ base/
   tofu/              # files every team and worker set shares (symlinked):
     versions.tf providers.tf site.tf site.auto.tfvars
     team.tf          #   team root: head node
-    workers.tf       #   worker set root: workers per request, pool guard
+    workers.tf       #   worker set root: set folder under workload, workers per request, pool guard
     tests/           #   offline tofu tests (mock provider)
 modules/vsphere/
   head/  worker/  image/
@@ -49,7 +49,7 @@ Each directory holds only its YAML (and, for a worker set, its request list) plu
 | Head node folder (premade, backed up) | `<vcenter_folder>/hpc/headnode` | `lab/hpc/headnode` |
 | Head node | `<team>-head` | `lab-head` |
 | Worker set | `cluster.N` directory, set name `cN` | `c1` |
-| Worker folder (premade, not backed up) | `<vcenter_folder>/hpc/workload`, shared by all the team's sets | `lab/hpc/workload` |
+| Worker set folder (created by OpenTofu inside the premade `workload`, not backed up) | `<vcenter_folder>/hpc/workload/cN` | `lab/hpc/workload/c1` |
 | Worker | `<team>-cN-<class>-<request>-<node>` | `lab-c1-xs-0001-001` |
 | Slurm cluster | `<team>` | `lab` |
 | Slurm partition | `cN-<class>` | `c1-xs` |
@@ -72,16 +72,17 @@ Defined per worker set in `cluster.yml`. Each class becomes a partition `cN-<cla
 
 ## vSphere setup (one time)
 
-**Folders are premade, never created by OpenTofu.** Each team has this layout in vCenter, and OpenTofu only looks the folders up (a missing folder fails the plan):
+**Folders are premade.** Each team has this layout in vCenter, and OpenTofu looks the folders up (a missing folder fails the plan). The only folders OpenTofu creates are one per worker set inside `workload`:
 
 ```
 <team>/
   hpc/
     headnode/   # head nodes; the backup job covers this folder
-    workload/   # workers and the image builder; backups skip it
+    workload/   # image builder; backups skip it
+      cN/       # one per worker set, created and removed by OpenTofu
 ```
 
-The `tofu@vsphere.local` role is granted only on these folders (plus the pool, datastore, port groups and templates), so OpenTofu can't place a VM anywhere else.
+The `tofu@vsphere.local` role is granted only on these folders (plus the pool, datastore, port groups and templates), so OpenTofu can't place a VM anywhere else. Folder > Create folder and Delete folder are granted on `workload` only.
 
 1. Fill in `base/tofu/site.auto.tfvars`: datacenter, datastore, resource pool, management port group, DNS, and the two template names. Set the team's folder and VLAN port group in `clusters/<team>/team.yml`. Port group names must be unique in the datacenter.
 2. Make an AlmaLinux 9.8 template with `cloud-init` and `open-vm-tools` (`base_template`). OpenTofu passes cloud-init its settings through the VMware guestinfo datasource.
