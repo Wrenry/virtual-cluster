@@ -33,7 +33,7 @@ run "fits" {
     error_message = "naming wrong"
   }
   assert {
-    condition     = vsphere_folder.set.path == "hpc/lab/c1"
+    condition     = output.folder == "lab/hpc/workload"
     error_message = "folder wrong"
   }
 }

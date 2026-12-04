@@ -1,6 +1,7 @@
 # One team: its head node (slurmctld, DHCP/DNS, NFS) and its cluster VLAN.
 # Worker sets live in cluster.N/ next to this file and share this head and VLAN.
-team_name: lab         # VM, folder and Slurm cluster name prefix (lowercase, no dots)
+team_name: lab         # VM and Slurm cluster name prefix (lowercase, no dots)
+vcenter_folder: lab    # premade team folder; VMs go in <vcenter_folder>/hpc/headnode and /hpc/workload
 team_index: 1          # unique per site; sets the head node's static MACs
 
 head:

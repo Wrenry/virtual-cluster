@@ -4,27 +4,12 @@ Features and changes planned for the project. Each item has the goal, whether it
 
 ## Planned
 
-### 1. Use the existing vCenter folder layout
-
-**Goal:** worker and head node VMs go into the folder structure that already exists in vCenter. OpenTofu adds only the folders it needs (for example a `workers` folder) under an existing parent, and never owns or changes the parent.
-
-**Feasible:** yes.
-- Look up the existing parent with the `vsphere_folder` data source, so it's read-only to OpenTofu. A missing or misspelled parent then fails the plan instead of creating a stray folder.
-- `team.yml` gets the parent path per team (for example `folders.parent: Teams/Team A/HPC`). The team root creates `<parent>/<team>-head` or puts the head node in the parent directly, and each worker set root creates `<parent>/workers/cN` (or another name we agree on).
-- `tofu destroy` on a worker set removes only its own folder, which has to be empty of VMs first (OpenTofu destroys the VMs before the folder).
-- The `tofu@vsphere.local` role needs Folder > Create folder and Delete folder on the parent, propagated, and nothing above it.
-
-**Open questions:**
-- The existing folder paths, per team or shared.
-- Where head nodes go: their own folder, or the team's existing folder?
-- The name for the worker folder.
-
-### 2. One resource pool per worker set, with reserved capacity
+### 1. One resource pool per worker set, with reserved capacity
 
 **Goal:** each worker set gets exactly the capacity its team asked for, and no other team can take it. When vSphere refuses to create or power on something because the reservation can't be met, that refusal is the sign that the hardware is oversubscribed.
 
 **Feasible:** yes.
-- Each worker set root creates a `vsphere_resource_pool` under the site pool, with `memory_expandable = false` and `cpu_expandable = false`:
+- Each worker set root creates a `vsphere_resource_pool` under the site pool (resource pools are not folders, so this fits the "OpenTofu creates no folders" rule, but the `tofu` role needs Resource > Create pool on the site pool), with `memory_expandable = false` and `cpu_expandable = false`:
   - `memory_reservation` = the set's `pool.mem_gb_cap` plus per-VM overhead headroom (about 100 MB per possible worker). Without the headroom the last worker fails to power on even when the set is within its cap.
   - `cpu_reservation` = `pool.vcpu_cap` x a MHz-per-vCPU value from `site.auto.tfvars` (2600 MHz on the C240's E5-2690 v4).
   - Limits equal to the reservations, if a team must never burst past what it asked for.
@@ -36,8 +21,10 @@ Features and changes planned for the project. Each item has the goal, whether it
 **Open questions:**
 - Should reservations be held while a set is idle (guaranteed), or follow the live requests?
 - Should CPU have limits too, or only reservations?
+- Should OpenTofu create the pools, or should they be premade in vCenter like the folders (OpenTofu would then only look them up and place workers in them)?
 
 ## Done
 
+- Use the premade vCenter folders (#4). OpenTofu creates no folders. Head nodes go in `<team>/hpc/headnode`, which is backed up. Workers and the image builder go in `<team>/hpc/workload`, which backups skip. Both folders are looked up read-only, and `team.yml` sets `vcenter_folder`.
 - Port to vSphere (#1).
 - Restructure for teams: one head node, many worker sets (#3).

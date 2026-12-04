@@ -26,13 +26,13 @@ base/
   scripts/           # push-kit, build-repo (control VM); team and worker-set scripts to come
   tofu/              # files every team and worker set shares (symlinked):
     versions.tf providers.tf site.tf site.auto.tfvars
-    team.tf          #   team root: team folder and head node
-    workers.tf       #   worker set root: set folder, workers per request, pool guard
+    team.tf          #   team root: head node
+    workers.tf       #   worker set root: workers per request, pool guard
     tests/           #   offline tofu tests (mock provider)
 modules/vsphere/
   head/  worker/  image/
 clusters/<team>/                 # team root: one head node, one VLAN, one Slurm controller
-  team.yml                       #   name, index, VLAN, port group, subnet, head node settings
+  team.yml                       #   name, vCenter folder, index, VLAN, port group, subnet, head node settings
   versions.tf providers.tf site.tf site.auto.tfvars team.tf -> ../../base/tofu/...
   cluster.N/                     # worker set root: a separate workload with its own state
     cluster.yml                  #   pool and classes
@@ -46,10 +46,10 @@ Each directory holds only its YAML (and, for a worker set, its request list) plu
 
 | Thing | Pattern | Lab example |
 | --- | --- | --- |
-| Team folder | `<folder>/<team>` | `hpc/lab` |
+| Head node folder (premade, backed up) | `<vcenter_folder>/hpc/headnode` | `lab/hpc/headnode` |
 | Head node | `<team>-head` | `lab-head` |
 | Worker set | `cluster.N` directory, set name `cN` | `c1` |
-| Worker set folder | `<folder>/<team>/cN` | `hpc/lab/c1` |
+| Worker folder (premade, not backed up) | `<vcenter_folder>/hpc/workload`, shared by all the team's sets | `lab/hpc/workload` |
 | Worker | `<team>-cN-<class>-<request>-<node>` | `lab-c1-xs-0001-001` |
 | Slurm cluster | `<team>` | `lab` |
 | Slurm partition | `cN-<class>` | `c1-xs` |
@@ -72,7 +72,18 @@ Defined per worker set in `cluster.yml`. Each class becomes a partition `cN-<cla
 
 ## vSphere setup (one time)
 
-1. Fill in `base/tofu/site.auto.tfvars`: datacenter, datastore, resource pool, parent folder, management port group, DNS, and the two template names. Create the parent folder (`hpc`). Set the team's VLAN port group in `clusters/<team>/team.yml`. Port group names must be unique in the datacenter.
+**Folders are premade, never created by OpenTofu.** Each team has this layout in vCenter, and OpenTofu only looks the folders up (a missing folder fails the plan):
+
+```
+<team>/
+  hpc/
+    headnode/   # head nodes; the backup job covers this folder
+    workload/   # workers and the image builder; backups skip it
+```
+
+The `tofu@vsphere.local` role is granted only on these folders (plus the pool, datastore, port groups and templates), so OpenTofu can't place a VM anywhere else.
+
+1. Fill in `base/tofu/site.auto.tfvars`: datacenter, datastore, resource pool, management port group, DNS, and the two template names. Set the team's folder and VLAN port group in `clusters/<team>/team.yml`. Port group names must be unique in the datacenter.
 2. Make an AlmaLinux 9.8 template with `cloud-init` and `open-vm-tools` (`base_template`). OpenTofu passes cloud-init its settings through the VMware guestinfo datasource.
 3. For `push-kit`: enable HTTP datastore access on vCenter, and create the `hpc-kit` folder on the datastore.
 4. `tofu init` in each team directory, each worker set directory and `base/image`. Without registry access, put `vmware/vsphere` 2.15.x in a filesystem mirror.
@@ -91,7 +102,7 @@ base/scripts/build-repo
 ### 2. Create the team's head node and send it the kit (control VM)
 
 ```bash
-cd clusters/lab && tofu apply           # team folder + head node
+cd clusters/lab && tofu apply           # head node
 cd ../..
 base/scripts/push-kit clusters/lab --repo   # config plus the offline repo
 base/scripts/push-kit clusters/lab          # later: config only (re-push after adding a worker set)

@@ -1,8 +1,8 @@
 # A worker set root, identical for every set (symlinked into clusters/<team>/cluster.N/).
 # The set's name comes from its directory: cluster.1 -> c1. It uses the team's
 # VLAN and head node (../team.yml), and its own classes, pool and requests
-# (cluster.yml, requests.auto.tfvars.json). Apply the team root first: it
-# creates the team folder this set's folder goes in.
+# (cluster.yml, requests.auto.tfvars.json). Workers go in the premade
+# <vcenter_folder>/hpc/workload folder (not backed up); OpenTofu never creates folders.
 
 variable "requests" {
   description = "Live worker requests, keyed by four-digit request ID. Edited by the request scripts."
@@ -40,10 +40,9 @@ data "vsphere_virtual_machine" "worker_template" {
   datacenter_id = data.vsphere_datacenter.dc.id
 }
 
-resource "vsphere_folder" "set" {
-  path          = "${var.folder}/${local.team.team_name}/${local.set_name}"
-  type          = "vm"
-  datacenter_id = data.vsphere_datacenter.dc.id
+# Read-only lookup: fails the plan if the premade folder is missing
+data "vsphere_folder" "workload" {
+  path = "/${var.datacenter}/vm/${local.team.vcenter_folder}/hpc/workload"
 }
 
 # Refuses the plan when the requests don't fit this set's pool or classes.
@@ -78,7 +77,7 @@ module "workers" {
   prefix     = "${local.prefix}-${each.value.class}-${each.key}"
   node_count = each.value.count
   class      = local.set.classes[each.value.class]
-  folder     = vsphere_folder.set.path
+  folder     = trimprefix(data.vsphere_folder.workload.path, "/${var.datacenter}/vm/")
   site       = local.site
   network_id = data.vsphere_network.team.id
   template = {
@@ -89,6 +88,10 @@ module "workers" {
     disk_size = data.vsphere_virtual_machine.worker_template[0].disks[0].size
     disk_thin = data.vsphere_virtual_machine.worker_template[0].disks[0].thin_provisioned
   }
+}
+
+output "folder" {
+  value = trimprefix(data.vsphere_folder.workload.path, "/${var.datacenter}/vm/")
 }
 
 output "set" {

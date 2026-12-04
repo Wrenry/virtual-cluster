@@ -4,6 +4,7 @@
 # snapshot of the powered-off VM (linked clones come from it), set its name as
 # worker_template in base/tofu/site.auto.tfvars, and keep the VM:
 #   tofu state rm module.image
+# The builder goes in that team's premade <vcenter_folder>/hpc/workload folder.
 
 variable "team" {
   type        = string
@@ -25,6 +26,10 @@ locals {
   cluster = yamldecode(file("${path.module}/../../clusters/${var.team}/team.yml"))
 }
 
+data "vsphere_folder" "workload" {
+  path = "/${var.datacenter}/vm/${local.cluster.vcenter_folder}/hpc/workload"
+}
+
 data "vsphere_network" "cluster" {
   name          = local.cluster.network.portgroup
   datacenter_id = data.vsphere_datacenter.dc.id
@@ -34,7 +39,7 @@ module "image" {
   source = "../../modules/vsphere/image"
 
   name             = var.image_name
-  folder           = var.folder
+  folder           = trimprefix(data.vsphere_folder.workload.path, "/${var.datacenter}/vm/")
   site             = local.site
   template         = local.base_template
   network_id       = data.vsphere_network.cluster.id
