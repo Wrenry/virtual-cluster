@@ -1,0 +1,26 @@
+# One team: its head node (slurmctld, DHCP/DNS, NFS) and its cluster VLAN.
+# Worker sets live in cluster.N/ next to this file and share this head and VLAN.
+team_name: team-a         # VM and Slurm cluster name prefix (lowercase, no dots)
+vcenter_folder: TEAM-A    # premade team folder; VMs go in <vcenter_folder>HPC/HeadNode and HPC/Clusters
+team_index: 1          # unique per site; sets the head node's static MACs
+datastore: HPC-TEAM-A
+
+head:
+  mgmt_portgroup: TEAM-A-SERVERS
+  mgmt_ip: 172.16.50.10
+  mgmt_gateway: 172.16.50.1
+  mgmt_dns_servers: [172.16.50.4,172.16.50.5]
+  mgmt_dns_domain: team-a.wren-craft.net
+  vcpu: 4
+  mem_mb: 6144
+  data_gb: 300
+
+network:
+  vlan_id: 51
+  portgroup: TEAM-A-WORKERS
+  subnet: 172.16.51.0/24
+  head_ip: 172.16.51.10
+  image_ip: 172.16.51.5
+  domain: hpc.lab
+  dhcp_start: 172.16.51.100
+  dhcp_end: 172.16.51.199

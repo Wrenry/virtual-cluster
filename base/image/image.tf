@@ -27,7 +27,7 @@ locals {
 }
 
 data "vsphere_folder" "workload" {
-  path = "/${var.datacenter}/vm/${local.cluster.vcenter_folder}/hpc/workload"
+  path = "/${var.datacenter}/vm/Templates/HPC"
 }
 
 data "vsphere_network" "cluster" {

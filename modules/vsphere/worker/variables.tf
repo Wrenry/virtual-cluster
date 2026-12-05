@@ -24,7 +24,6 @@ variable "site" {
   type = object({
     resource_pool_id = string
     datastore_id     = string
-    mgmt_network_id  = string
     admin_user       = string
     ssh_pubkey       = string
   })

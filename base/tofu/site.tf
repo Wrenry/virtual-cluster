@@ -14,24 +14,6 @@ variable "resource_pool" {
   description = "Resource pool inventory path, e.g. c240/Resources/hpc"
 }
 
-variable "mgmt_portgroup" {
-  type        = string
-  description = "Distributed port group on the management VLAN"
-}
-
-variable "mgmt_gateway" {
-  type = string
-}
-
-variable "dns_servers" {
-  type = list(string)
-}
-
-variable "dns_domain" {
-  type    = string
-  default = null
-}
-
 variable "base_template" {
   type        = string
   description = "AlmaLinux template with cloud-init and open-vm-tools (head node and image builder)"
@@ -65,11 +47,6 @@ data "vsphere_resource_pool" "pool" {
   datacenter_id = data.vsphere_datacenter.dc.id
 }
 
-data "vsphere_network" "mgmt" {
-  name          = var.mgmt_portgroup
-  datacenter_id = data.vsphere_datacenter.dc.id
-}
-
 data "vsphere_virtual_machine" "base_template" {
   name          = var.base_template
   datacenter_id = data.vsphere_datacenter.dc.id
@@ -79,7 +56,6 @@ locals {
   site = {
     resource_pool_id = data.vsphere_resource_pool.pool.id
     datastore_id     = data.vsphere_datastore.ds.id
-    mgmt_network_id  = data.vsphere_network.mgmt.id
     admin_user       = var.admin_user
     ssh_pubkey       = var.operator_ssh_pubkey
   }

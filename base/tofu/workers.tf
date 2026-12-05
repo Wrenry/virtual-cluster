@@ -23,11 +23,18 @@ locals {
   team     = yamldecode(file("${path.module}/../team.yml"))
   set      = yamldecode(file("${path.module}/cluster.yml"))
   set_dir  = basename(abspath(path.module))
+  set_folder = "Cluster-${trimprefix(local.set_dir, "cluster.")}"
   set_name = "c${trimprefix(local.set_dir, "cluster.")}"
   prefix   = "${local.team.team_name}-${local.set_name}"
+  team_site = merge(local.site, { datastore_id = data.vsphere_datastore.team.id, resource_pool_id = vsphere_resource_pool.set.id })
 
   requested_vcpu = sum(concat([0], [for r in var.requests : r.count * try(local.set.classes[r.class].vcpu, 0)]))
   requested_mem  = sum(concat([0], [for r in var.requests : r.count * try(local.set.classes[r.class].mem_gb, 0)]))
+}
+
+data "vsphere_datastore" "team" {
+  name          = local.team.datastore
+  datacenter_id = data.vsphere_datacenter.dc.id
 }
 
 data "vsphere_network" "team" {
@@ -43,14 +50,24 @@ data "vsphere_virtual_machine" "worker_template" {
 
 # Read-only lookup: fails the plan if the premade folder is missing
 data "vsphere_folder" "workload" {
-  path = "/${var.datacenter}/vm/${local.team.vcenter_folder}/hpc/workload"
+  path = "/${var.datacenter}/vm/${local.team.vcenter_folder}/HPC/Clusters"
 }
 
 # This set's own folder inside workload. tofu destroy removes it after the workers.
 resource "vsphere_folder" "set" {
-  path          = "${trimprefix(data.vsphere_folder.workload.path, "/${var.datacenter}/vm/")}/${local.set_name}"
+  path          = "${trimprefix(data.vsphere_folder.workload.path, "/${var.datacenter}/vm/")}/${local.set_folder}"
   type          = "vm"
   datacenter_id = data.vsphere_datacenter.dc.id
+}
+
+# This set's own pool, a child of the cluster's root pool. Workers fully
+# reserve their RAM, so a non-expandable pool makes ESXi refuse to power on
+# anything past the set's mem_gb_cap.
+resource "vsphere_resource_pool" "set" {
+  name                    = "${local.team.vcenter_folder}-${local.set_folder}"
+  parent_resource_pool_id = local.site.resource_pool_id
+  memory_reservation      = local.set.pool.mem_gb_cap * 1024
+  memory_expandable       = false
 }
 
 # Refuses the plan when the requests don't fit this set's pool or classes.
@@ -86,7 +103,7 @@ module "workers" {
   node_count = each.value.count
   class      = local.set.classes[each.value.class]
   folder     = vsphere_folder.set.path
-  site       = local.site
+  site       = local.team_site
   network_id = data.vsphere_network.team.id
   template = {
     id        = data.vsphere_virtual_machine.worker_template[0].id
