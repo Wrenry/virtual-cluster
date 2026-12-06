@@ -1,0 +1,454 @@
+#!/usr/bin/env bash
+# hpc-wizard: stand up and tear down HPC teams, clusters (clusters/<TEAM>/cluster.N)
+# and the batches of workers in them (requests)
+# from the control VM, without remembering tofu, push-kit or file layouts.
+#
+#   base/scripts/hpc-wizard            interactive menu
+#   base/scripts/hpc-wizard status     one-shot status of every team and set
+#
+# Every change is shown as a tofu plan and only applied after you type "yes".
+# It never touches the head node (no network path, by design). When the head
+# needs something, the wizard prints the exact commands to run there.
+#
+# Needs: tofu, jq, git, curl. The vCenter login lives in ~/.tofu-env; menu item
+# "vCenter login" writes it (and it is offered the first time it is needed).
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$REPO"
+CLUSTERS="$REPO/clusters"
+DEFAULT_CLASSES="$REPO/base/tofu/cluster.yml.default"
+
+# ---------------------------------------------------------------- helpers ---
+say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
+warn() { printf '\033[33m%s\033[0m\n' "$*" >&2; }
+die()  { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+
+# ask VAR "Question" [default]: reads an answer into VAR, empty means default
+ask() {
+  local __var=$1 __q=$2 __def=${3:-} __ans
+  if [ -n "$__def" ]; then read -r -p "$__q [$__def]: " __ans; else read -r -p "$__q: " __ans; fi
+  printf -v "$__var" '%s' "${__ans:-$__def}"
+}
+
+confirm() { local a; read -r -p "$1 (yes/no): " a; [ "$a" = "yes" ]; }
+
+valid_ip() {
+  local IFS=.; local -a o; read -r -a o <<<"$1"
+  [ "${#o[@]}" -eq 4 ] || return 1
+  for x in "${o[@]}"; do [[ $x =~ ^[0-9]+$ ]] && [ "$x" -le 255 ] || return 1; done
+}
+
+# First three octets of a /24, e.g. 172.16.51.0/24 -> 172.16.51
+net24() { local n=${1%/*}; echo "${n%.*}"; }
+
+teams() { find "$CLUSTERS" -mindepth 2 -maxdepth 2 -name team.yml -printf '%h\n' | xargs -rn1 basename | sort; }
+sets()  { find "$CLUSTERS/$1" -mindepth 1 -maxdepth 1 -type d -name 'cluster.*' -printf '%f\n' | sort -t. -k2 -n; }
+
+yml() { sed -n "s/^ *$2: *\([^#]*\).*/\1/p" "$1" | head -1 | sed 's/ *$//'; }
+
+pick() {   # pick VAR "prompt" item...
+  local __var=$1 __q=$2; shift 2
+  [ $# -gt 0 ] || die "Nothing to choose from."
+  local PS3="$__q: " choice
+  select choice in "$@"; do [ -n "$choice" ] && break; done
+  printf -v "$__var" '%s' "$choice"
+}
+
+# The vCenter server and user live in ~/.tofu-env. The password never goes to
+# disk: the wizard asks for it once per run and keeps it in VSPHERE_PASSWORD,
+# which tofu and push-kit (started from here) inherit. Outside the wizard, run
+#   read -r -s -p "vCenter password: " VSPHERE_PASSWORD && export VSPHERE_PASSWORD
+# before tofu or push-kit.
+
+# check_login: certificate and login test, with the same tools push-kit uses
+check_login() {
+  if ! curl -sS -o /dev/null "https://$VSPHERE_SERVER/"; then
+    warn "HTTPS to $VSPHERE_SERVER failed (see the error above). If it is a certificate error, trust"
+    warn "vCenter's root CA: https://$VSPHERE_SERVER/certs/download.zip -> /etc/pki/ca-trust/source/anchors, then update-ca-trust."
+    return 1
+  fi
+  # Password through a mode-600 netrc file, as push-kit does, so it never shows in ps
+  local netrc rc=0; netrc=$(umask 077; mktemp)
+  printf 'machine %s login %s password %s\n' "$VSPHERE_SERVER" "$VSPHERE_USER" "$VSPHERE_PASSWORD" > "$netrc"
+  curl -sSf -o /dev/null --netrc-file "$netrc" -X POST "https://$VSPHERE_SERVER/api/session" || rc=1
+  rm -f "$netrc"
+  if [ "$rc" -eq 0 ]; then say "Logged in to $VSPHERE_SERVER as $VSPHERE_USER."
+  else warn "vCenter refused the login for $VSPHERE_USER."; fi
+  return "$rc"
+}
+
+# setup_env: asks for the vCenter server and user and writes ~/.tofu-env (no password)
+setup_env() {
+  say "vCenter server and user for OpenTofu and push-kit"
+  local cur_server="" cur_user="tofu@vsphere.local" server user
+  if [ -f "$HOME/.tofu-env" ]; then
+    # shellcheck disable=SC1091
+    source "$HOME/.tofu-env"
+    cur_server=${VSPHERE_SERVER:-}; cur_user=${VSPHERE_USER:-$cur_user}
+    grep -q VSPHERE_PASSWORD "$HOME/.tofu-env" && warn "Your old ~/.tofu-env holds a password; this rewrite removes it."
+  fi
+  echo "Use vCenter's name as it appears on its certificate (e.g. vcenter.wren-craft.net), not its IP."
+  ask server "vCenter server" "$cur_server"
+  ask user   "vCenter user"   "$cur_user"
+  [ -n "$server" ] && [ -n "$user" ] || die "Server and user are both required."
+  ( umask 077
+    { printf 'export VSPHERE_SERVER=%q\n' "$server"
+      printf 'export VSPHERE_USER=%q\n' "$user"
+    } > "$HOME/.tofu-env" )
+  say "Wrote $HOME/.tofu-env (server and user only; the password is asked for each run)."
+  unset VSPHERE_PASSWORD
+  need_env
+}
+
+need_env() {
+  if [ ! -f "$HOME/.tofu-env" ]; then
+    warn "No vCenter server and user yet ($HOME/.tofu-env)."
+    confirm "Set them up now?" || die "OpenTofu needs the vCenter login."
+    setup_env; return
+  fi
+  # shellcheck disable=SC1091
+  source "$HOME/.tofu-env"
+  [ -n "${VSPHERE_SERVER:-}" ] && [ -n "${VSPHERE_USER:-}" ] || die "~/.tofu-env needs VSPHERE_SERVER and VSPHERE_USER (menu: vCenter login)."
+  if [ -z "${VSPHERE_PASSWORD:-}" ]; then
+    read -r -s -p "vCenter password for $VSPHERE_USER: " VSPHERE_PASSWORD; echo
+    [[ $VSPHERE_PASSWORD != *[[:space:]]* ]] || { unset VSPHERE_PASSWORD; die "push-kit cannot handle spaces in the password."; }
+    export VSPHERE_PASSWORD
+    check_login || { unset VSPHERE_PASSWORD; die "Fix the login and try again."; }
+  fi
+  export VSPHERE_SERVER VSPHERE_USER
+  command -v tofu >/dev/null || die "tofu is not installed."
+  command -v jq   >/dev/null || die "jq is not installed."
+}
+
+# plan_apply DIR [extra tofu args]: init, plan to a file, show it, apply on "yes"
+plan_apply() {
+  local dir=$1; shift
+  ( cd "$dir"
+    # Explicit "|| exit 1": set -e does not apply inside an if condition,
+    # and callers run this inside one to roll back the request file.
+    tofu init -input=false >/dev/null || exit 1
+    tofu plan -input=false -out=wizard.tfplan "$@" || { warn "Plan failed. Nothing changed in vCenter."; exit 1; }
+    if confirm "Apply this plan?"; then
+      tofu apply -input=false wizard.tfplan || { rm -f wizard.tfplan; exit 1; }
+      rm -f wizard.tfplan
+    else
+      rm -f wizard.tfplan
+      warn "Not applied. Nothing changed in vCenter."
+      return 1
+    fi )
+}
+
+link_team_root() {   # symlinks every team root shares
+  local d=$1
+  for f in providers.tf site.auto.tfvars site.tf team.tf versions.tf; do
+    ln -sfn "../../base/tofu/$f" "$d/$f"
+  done
+}
+
+link_set_root() {    # symlinks every cluster root shares
+  local d=$1
+  for f in providers.tf site.auto.tfvars site.tf versions.tf workers.tf; do
+    ln -sfn "../../../base/tofu/$f" "$d/$f"
+  done
+}
+
+head_steps_after_kit() {
+  cat <<EOF
+
+On the head node ($1-head), as root (Invoke-VMScript works):
+  bash ~/virtual-cluster/bin/head/pull-kit
+  cd ~/virtual-cluster && ansible-playbook -c local -i localhost, ansible/site.yml
+EOF
+}
+
+# ensure_head_key TEAM: workers trust the team's head through head.root_pubkey
+# in team.yml (cloud-init gives it to root at clone time). Asks for it once.
+ensure_head_key() {
+  local ty="$CLUSTERS/$1/team.yml" key
+  grep -q '^  root_pubkey: *"ssh-' "$ty" && return 0
+  warn "team.yml has no head.root_pubkey yet. Workers need it so the head can join them."
+  echo "On the head node, as root:  cat /root/.ssh/id_ed25519.pub"
+  ask key "Paste the head's root public key"
+  [[ $key =~ ^ssh-[a-z0-9-]+\ [A-Za-z0-9+/=]+ ]] || die "That doesn't look like an SSH public key."
+  sed -i "/^  mgmt_portgroup:/i\\  root_pubkey: \"$key\"" "$ty"
+  say "Saved head.root_pubkey in clusters/$1/team.yml (commit it)."
+}
+
+# ----------------------------------------------------------------- status ---
+status() {
+  local t s req
+  for t in $(teams); do
+    say "$t  (head: $(yml "$CLUSTERS/$t/team.yml" team_name)-head, workers VLAN $(yml "$CLUSTERS/$t/team.yml" vlan_id), $(yml "$CLUSTERS/$t/team.yml" subnet))"
+    for s in $(sets "$t"); do
+      req="$CLUSTERS/$t/$s/requests.auto.tfvars.json"
+      printf '  %-10s ' "$s"
+      if [ -f "$req" ]; then
+        jq -r '.requests | if length == 0 then "no workers"
+               else to_entries | map("\(.key): \(.value.count) x \(.value.class)") | join(", ") end' "$req"
+      else echo "no requests file"; fi
+    done
+  done
+}
+
+# --------------------------------------------------------------- new team ---
+new_team() {
+  say "New team"
+  cat <<'EOF'
+Before you start, these must already exist in vCenter (the wizard checks them in the plan):
+  - VM folders   <TEAM>/HPC/HeadNode and <TEAM>/HPC/Clusters
+  - datastore    HPC-<TEAM>
+  - port groups  <TEAM>-SERVERS (head management) and <TEAM>-WORKERS (cluster VLAN)
+  - tofu role permissions on all of the above (base/scripts/Set-HPC-Permisions.ps1)
+EOF
+  local TEAM NAME IDX DS SRV_PG SRV_NET MGMT_IP GW DNS1 DNS2 DOMAIN WRK_PG VLAN WRK_NET HEAD_IP IMG_IP DSTART DEND
+  ask TEAM "Team directory / vCenter folder name (e.g. TEAM-D)"
+  [[ $TEAM =~ ^[A-Za-z0-9-]+$ ]] || die "Use letters, digits and dashes only."
+  [ ! -e "$CLUSTERS/$TEAM" ] || die "clusters/$TEAM already exists."
+  NAME=$(tr '[:upper:]' '[:lower:]' <<<"$TEAM")
+
+  # team_index sets the head's static MACs, so it must be unique per site
+  local used next=1
+  used=$(for t in $(teams); do yml "$CLUSTERS/$t/team.yml" team_index; done | sort -n | tr '\n' ' ')
+  while grep -qw "$next" <<<"$used"; do next=$((next + 1)); done
+  ask IDX "Team index (unique per site; in use: ${used:-none})" "$next"
+  grep -qw "$IDX" <<<"$used" && die "Team index $IDX is already used."
+
+  ask DS     "Team datastore" "HPC-$TEAM"
+  ask SRV_PG "Head management port group" "$TEAM-SERVERS"
+  ask SRV_NET "Management subnet (CIDR)" ""
+  [[ $SRV_NET == */24 ]] || warn "Defaults below assume a /24; check every address."
+  ask MGMT_IP "Head management IP" "$(net24 "$SRV_NET").10"
+  ask GW      "Management gateway" "$(net24 "$SRV_NET").1"
+  ask DNS1    "DNS server 1" "$(net24 "$SRV_NET").4"
+  ask DNS2    "DNS server 2 (blank for none)" "$(net24 "$SRV_NET").5"
+  ask DOMAIN  "Management DNS search domain" "$NAME.wren-craft.net"
+  for ip in "$MGMT_IP" "$GW" "$DNS1"; do valid_ip "$ip" || die "Not an IP address: $ip"; done
+
+  ask WRK_PG  "Workers port group" "$TEAM-WORKERS"
+  ask VLAN    "Workers VLAN ID" ""
+  ask WRK_NET "Workers subnet (CIDR)" ""
+  [[ $WRK_NET == */24 ]] || warn "Defaults below assume a /24; check every address."
+  ask HEAD_IP "Head IP on the workers VLAN" "$(net24 "$WRK_NET").10"
+  ask IMG_IP  "Image builder IP" "$(net24 "$WRK_NET").5"
+  ask DSTART  "Worker DHCP start" "$(net24 "$WRK_NET").100"
+  ask DEND    "Worker DHCP end" "$(net24 "$WRK_NET").199"
+  for ip in "$HEAD_IP" "$IMG_IP" "$DSTART" "$DEND"; do valid_ip "$ip" || die "Not an IP address: $ip"; done
+
+  local dns_list="$DNS1"; [ -n "$DNS2" ] && dns_list="$DNS1,$DNS2"
+
+  mkdir -p "$CLUSTERS/$TEAM"
+  cat > "$CLUSTERS/$TEAM/team.yml" <<EOF
+# One team: its head node (slurmctld, DHCP/DNS, NFS) and its cluster VLAN.
+# Clusters live in cluster.N/ next to this file and share this head and VLAN.
+# Written by hpc-wizard on $(date -u +%F).
+team_name: $NAME         # VM and Slurm cluster name prefix (lowercase, no dots)
+vcenter_folder: $TEAM    # premade team folder; VMs go in <vcenter_folder>/HPC/HeadNode and /HPC/Clusters
+team_index: $IDX          # unique per site; sets the head node's static MACs
+datastore: $DS
+
+head:
+  mgmt_portgroup: $SRV_PG
+  mgmt_ip: $MGMT_IP
+  mgmt_gateway: $GW
+  mgmt_dns_servers: [$dns_list]
+  mgmt_dns_domain: $DOMAIN
+  vcpu: 4
+  mem_mb: 6144
+  data_gb: 300
+
+network:
+  vlan_id: $VLAN
+  portgroup: $WRK_PG
+  subnet: $WRK_NET
+  head_ip: $HEAD_IP
+  image_ip: $IMG_IP
+  domain: hpc.lab
+  dhcp_start: $DSTART
+  dhcp_end: $DEND
+EOF
+  link_team_root "$CLUSTERS/$TEAM"
+  say "Wrote clusters/$TEAM/team.yml"
+  cat "$CLUSTERS/$TEAM/team.yml"
+
+  # A team needs at least one cluster before push-kit will build its kit
+  new_set "$TEAM" quiet
+
+  if ! confirm "Create the head node $NAME-head now?"; then
+    warn "Files are written; run the wizard again (or tofu apply in clusters/$TEAM) when ready."
+    return
+  fi
+  need_env
+  plan_apply "$CLUSTERS/$TEAM" || return
+
+  say "Head node created. Next: send it the kit."
+  if confirm "Run push-kit --repo now (needs base/scripts/build-repo to have run)?"; then
+    base/scripts/push-kit "clusters/$TEAM" --repo
+    cat <<EOF
+
+First boot of a new head node, as root (Invoke-VMScript works):
+  mount -o ro /dev/disk/by-label/HEADKIT /mnt
+  dnf -y --disablerepo='*' --repofrompath=kit,file:///mnt/hpc-repo --setopt=kit.gpgcheck=0 install rsync ansible-core
+  cp /mnt/bin/head/pull-kit /tmp/pull-kit && umount /mnt
+  bash /tmp/pull-kit
+  cd ~/virtual-cluster && ansible-playbook -c local -i localhost, ansible/site.yml
+  bash /tmp/pull-kit          # again, now that the data disk is mounted (repo lands on it)
+  cd ~/virtual-cluster && ansible-playbook -c local -i localhost, ansible/site.yml
+  ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_ed25519 -C "$NAME-head root"
+  cat /root/.ssh/id_ed25519.pub   # the wizard asks for this the first time you add workers
+EOF
+  fi
+  say "Remember to commit clusters/$TEAM (git add clusters/$TEAM && git commit)."
+}
+
+# ---------------------------------------------------------- new cluster ------
+new_set() {
+  local TEAM=${1:-} quiet=${2:-}
+  if [ -z "$TEAM" ]; then say "New cluster"; pick TEAM "Team" $(teams); fi
+  local n=1
+  while [ -d "$CLUSTERS/$TEAM/cluster.$n" ]; do n=$((n + 1)); done
+  local d="$CLUSTERS/$TEAM/cluster.$n"
+  mkdir -p "$d"
+  if [ -f "$DEFAULT_CLASSES" ]; then
+    cp "$DEFAULT_CLASSES" "$d/cluster.yml"
+  else
+    # Fall back to the newest existing set's classes in any team
+    local src
+    src=$(find "$CLUSTERS" -name cluster.yml -path '*/cluster.*/*' | sort | tail -1)
+    [ -n "$src" ] || die "No cluster.yml to copy and no $DEFAULT_CLASSES."
+    cp "$src" "$d/cluster.yml"
+  fi
+  sed -i "1s/.*/# One cluster (cluster.$n -> c$n) under team $TEAM: its own classes, pool and requests./" "$d/cluster.yml"
+  echo '{ "requests": {} }' > "$d/requests.auto.tfvars.json"
+  link_set_root "$d"
+  say "Created cluster c$n: clusters/$TEAM/cluster.$n (Slurm partitions c$n-<class>)"
+  [ -n "$quiet" ] && return
+  cat "$d/cluster.yml"
+  cat <<EOF
+
+Edit clusters/$TEAM/cluster.$n/cluster.yml now if this cluster needs a different pool or classes.
+The head node learns about new clusters from the kit, so after editing:
+  base/scripts/push-kit clusters/$TEAM
+$(head_steps_after_kit "$(yml "$CLUSTERS/$TEAM/team.yml" team_name)")
+Then add workers to it with this wizard. Remember to commit clusters/$TEAM/cluster.$n.
+EOF
+  if confirm "Run push-kit clusters/$TEAM now?"; then
+    need_env
+    base/scripts/push-kit "clusters/$TEAM"
+  fi
+}
+
+# ------------------------------------------------------------ add request ---
+add_request() {
+  say "Add workers to an existing cluster (one batch = one request ID)"
+  local TEAM SET CLASS COUNT ID d req
+  pick TEAM "Team" $(teams)
+  pick SET "Cluster" $(sets "$TEAM")
+  d="$CLUSTERS/$TEAM/$SET"; req="$d/requests.auto.tfvars.json"
+  echo "Classes in $SET:"
+  sed -n '/^classes:/,$p' "$d/cluster.yml" | tail -n +2
+  pick CLASS "Class" $(sed -n '/^classes:/,$p' "$d/cluster.yml" | sed -n 's/^  \([a-z0-9]*\):.*/\1/p')
+  ask COUNT "How many $CLASS workers" "1"
+  [[ $COUNT =~ ^[0-9]+$ ]] && [ "$COUNT" -ge 1 ] || die "Count must be a whole number, 1 or more."
+  ID=$(jq -r '.requests | keys | map(tonumber) | (max // 0) + 1 | tostring | ("000" + .) | .[-4:]' "$req")
+  ask ID "Batch (request) ID, four digits" "$ID"
+  [[ $ID =~ ^[0-9]{4}$ ]] || die "Request IDs are four digits."
+  jq -e --arg id "$ID" '.requests[$id]' "$req" >/dev/null && die "Request $ID already exists in $SET."
+
+  ensure_head_key "$TEAM"
+  cp "$req" "$req.bak"
+  jq --arg id "$ID" --arg c "$CLASS" --argjson n "$COUNT" \
+     '.requests[$id] = {class: $c, count: $n}' "$req.bak" > "$req"
+  need_env
+  if plan_apply "$d"; then
+    rm -f "$req.bak"
+    local name; name=$(yml "$CLUSTERS/$TEAM/team.yml" team_name)
+    say "Batch $ID: $COUNT x $CLASS added to $SET."
+    cat <<EOF
+Workers: $name-c${SET#cluster.}-$CLASS-$ID-001 ... (they take about 2 minutes to boot and get DHCP)
+Until the head joins workers by itself, give each new worker its munge key and slurmd options
+on the head node, as root:
+  for ip in \$(awk '/$name-c${SET#cluster.}-$CLASS-$ID-/ {print \$3}' /var/lib/dnsmasq/dnsmasq.leases); do
+    scp -q -o StrictHostKeyChecking=no -p /etc/munge/munge.key root@\$ip:/etc/munge/munge.key
+    ssh -o StrictHostKeyChecking=no root@\$ip 'chown munge:munge /etc/munge/munge.key && chmod 400 /etc/munge/munge.key
+      echo "SLURMD_OPTIONS=\\"-Z --conf-server $(yml "$CLUSTERS/$TEAM/team.yml" head_ip) --conf Feature=c${SET#cluster.}_$CLASS\\"" > /etc/sysconfig/slurmd
+      systemctl enable --now munge && systemctl enable slurmd && systemctl restart slurmd'
+  done
+  sinfo -N
+Remember to commit $SET/requests.auto.tfvars.json.
+EOF
+  else
+    mv "$req.bak" "$req"
+  fi
+}
+
+# --------------------------------------------------------- remove request ---
+remove_request() {
+  say "Remove a batch of workers from a cluster (destroys those workers)"
+  local TEAM SET ID d req
+  pick TEAM "Team" $(teams)
+  pick SET "Cluster" $(sets "$TEAM")
+  d="$CLUSTERS/$TEAM/$SET"; req="$d/requests.auto.tfvars.json"
+  mapfile -t ids < <(jq -r '.requests | to_entries[] | "\(.key)  (\(.value.count) x \(.value.class))"' "$req")
+  [ "${#ids[@]}" -gt 0 ] || die "$SET has no workers."
+  pick ID "Batch" "${ids[@]}"; ID=${ID%% *}
+  cp "$req" "$req.bak"
+  jq --arg id "$ID" 'del(.requests[$id])' "$req.bak" > "$req"
+  need_env
+  if plan_apply "$d"; then
+    rm -f "$req.bak"
+    local name; name=$(yml "$CLUSTERS/$TEAM/team.yml" team_name)
+    cat <<EOF
+
+Batch $ID removed. Slurm still lists its dynamic nodes as DOWN until you delete them.
+On the head node, as root:
+  for n in \$(sinfo -h -N -o %N | grep -- '-$ID-'); do scontrol delete nodename=\$n; done
+Remember to commit $SET/requests.auto.tfvars.json.
+EOF
+  else
+    mv "$req.bak" "$req"
+  fi
+}
+
+# ----------------------------------------------------------- destroy set ---
+destroy_set() {
+  say "Destroy a cluster (all its workers, its resource pool and its folder)"
+  local TEAM SET d
+  pick TEAM "Team" $(teams)
+  pick SET "Cluster" $(sets "$TEAM")
+  d="$CLUSTERS/$TEAM/$SET"
+  warn "This destroys every worker in $TEAM/$SET and releases its reserved memory."
+  confirm "Type yes to see the destroy plan" || return
+  need_env
+  plan_apply "$d" -destroy || return
+  if confirm "Also delete clusters/$TEAM/$SET from the repo (its partitions go away at the next push-kit)?"; then
+    git rm -rq "clusters/$TEAM/$SET" 2>/dev/null || rm -rf "$d"
+    rm -rf "$d"
+    say "Removed. Now: base/scripts/push-kit clusters/$TEAM, then on the head:"
+    head_steps_after_kit "$(yml "$CLUSTERS/$TEAM/team.yml" team_name)"
+  fi
+}
+
+# ------------------------------------------------------------------- menu ---
+[ "${1:-}" = "status" ] && { status; exit 0; }
+
+while true; do
+  say "HPC wizard ($(basename "$REPO"))"
+  PS3="Choose: "
+  select action in "Status" "New team (head node)" "New cluster" \
+                   "Add workers to a cluster" "Remove workers from a cluster" "Destroy cluster" \
+                   "vCenter login" "Quit"; do
+    case $REPLY in
+      1) status ;;
+      2) new_team ;;
+      3) new_set ;;
+      4) add_request ;;
+      5) remove_request ;;
+      6) destroy_set ;;
+      7) setup_env ;;
+      8) exit 0 ;;
+      *) continue ;;
+    esac
+    break
+  done || exit 0   # end of input (Ctrl-D)
+done

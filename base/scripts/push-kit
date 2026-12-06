@@ -13,6 +13,9 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO"
 source "$HOME/.tofu-env"   # VSPHERE_SERVER, VSPHERE_USER, VSPHERE_PASSWORD
+if [ -z "${VSPHERE_PASSWORD:-}" ]; then
+  read -r -s -p "vCenter password for $VSPHERE_USER: " VSPHERE_PASSWORD; echo
+fi
 
 TEAM_DIR="${1:-}"
 if [ -z "$TEAM_DIR" ] || [ ! -f "$TEAM_DIR/team.yml" ]; then

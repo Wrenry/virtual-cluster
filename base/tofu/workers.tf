@@ -76,6 +76,10 @@ resource "terraform_data" "pool_guard" {
 
   lifecycle {
     precondition {
+      condition     = length(var.requests) == 0 || can(regex("^ssh-", try(local.team.head.root_pubkey, "")))
+      error_message = "Set head.root_pubkey in team.yml (cat /root/.ssh/id_ed25519.pub on the head node) before adding workers."
+    }
+    precondition {
       condition     = can(regex("^cluster\\.[0-9]+$", local.set_dir))
       error_message = "Worker set directories must be named cluster.N (got ${local.set_dir})."
     }
@@ -103,6 +107,7 @@ module "workers" {
   node_count = each.value.count
   class      = local.set.classes[each.value.class]
   folder     = vsphere_folder.set.path
+  head_root_pubkey = try(local.team.head.root_pubkey, "")
   site       = local.team_site
   network_id = data.vsphere_network.team.id
   template = {

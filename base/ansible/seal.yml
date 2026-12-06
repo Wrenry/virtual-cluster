@@ -45,6 +45,14 @@
         content: ""
         mode: "0644"
 
+    - name: Remove the builder's network config (clones get DHCP through cloud-init)
+      ansible.builtin.shell: rm -f /etc/sysconfig/network-scripts/ifcfg-* /etc/NetworkManager/system-connections/*
+
+    - name: Remove root's authorized keys (each team's head key comes from cloud-init at clone time)
+      ansible.builtin.file:
+        path: /root/.ssh/authorized_keys
+        state: absent
+
     - name: Power off
       ansible.builtin.command: shutdown -h +0
       async: 1

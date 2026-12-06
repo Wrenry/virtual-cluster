@@ -17,11 +17,6 @@ variable "image_name" {
   default = "hpc-worker-image-v3"
 }
 
-variable "head_root_pubkey" {
-  type        = string
-  description = "Public key of root on that team's head node"
-}
-
 locals {
   cluster = yamldecode(file("${path.module}/../../clusters/${var.team}/team.yml"))
 }
@@ -44,9 +39,10 @@ module "image" {
   template         = local.base_template
   network_id       = data.vsphere_network.cluster.id
   ip_cidr          = "${local.cluster.network.image_ip}/${split("/", local.cluster.network.subnet)[1]}"
+  mac_address      = format("00:50:56:00:%02x:05", local.cluster.team_index)
   dns_server       = local.cluster.network.head_ip
   dns_domain       = local.cluster.network.domain
-  head_root_pubkey = var.head_root_pubkey
+  head_root_pubkey = local.cluster.head.root_pubkey
 }
 
 output "image_name" {

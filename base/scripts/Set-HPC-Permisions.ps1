@@ -23,11 +23,7 @@ $need = @(
 )
 
 $role = Get-VIRole -Name '_WREN Virtual Cluster Admin'    # or _WCN
-Set-VIRole -Role $role -AddPrivilege (Get-VIPrivilege -Id $need)
-
-
 $principal = 'VSPHERE.LOCAL\Virtual Cluster Admin'   # exactly as the Permissions tab shows it
-$role      = Get-VIRole -Name '_WREN Virtual Cluster Admin'
 $dc        = Get-Datacenter -Name 'wren-craft.net'
 
 
@@ -39,10 +35,14 @@ $targets = @(
   Get-Folder -Name TEAM-* -Location $dc -Type VM |
     Get-Folder -Name HPC -NoRecursion
 )
+
 foreach ($t in 'TEAM-A','TEAM-B','TEAM-C') {
   $targets += Get-Datastore -Name "HPC-$t"
   $targets += Get-VDPortgroup -Name "$t-SERVERS","$t-WORKERS"
 }
+
+Set-VIRole -Role $role -AddPrivilege (Get-VIPrivilege -Id $need)
+
 
 foreach ($e in $targets) {
   $have = Get-VIPermission -Entity $e -Principal $principal -ErrorAction SilentlyContinue |

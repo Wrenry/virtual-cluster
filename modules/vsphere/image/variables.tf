@@ -30,6 +30,11 @@ variable "network_id" {
   type = string
 }
 
+variable "mac_address" {
+  type        = string
+  description = "Static MAC for the builder's NIC (cloud-init matches on it)"
+}
+
 variable "ip_cidr" {
   type        = string
   description = "Builder address with prefix, e.g. 172.16.50.5/24"

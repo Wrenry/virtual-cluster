@@ -43,3 +43,7 @@ variable "template" {
     disk_thin = bool
   })
 }
+variable "head_root_pubkey" {
+  type        = string
+  description = "Root public key of the team's head node; cloud-init gives it to root so the head can join the worker"
+}
