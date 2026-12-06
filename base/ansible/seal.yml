@@ -9,6 +9,7 @@
         path: "{{ item }}"
         state: absent
       loop:
+        - import_playbook: find-image.yml
         - /etc/yum.repos.d/hpc-build.repo
         - /var/tmp/hpc-repo
 

@@ -7,6 +7,7 @@
   vars:
     head_repo: /srv/nfs/apps/repo
   pre_tasks:
+    - import_playbook: find-image.yml
     - name: Root SSH directory
       ansible.builtin.file:
         path: /root/.ssh

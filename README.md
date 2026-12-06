@@ -122,7 +122,7 @@ ansible-playbook -c local -i localhost, ~/virtual-cluster/ansible/site.yml --ask
 
 ```bash
 cd base/image && tofu apply      # builder on the chosen team's VLAN at its image_ip
-# on that team's head node: ansible-playbook -i ansible/inventory/image.ini ansible/image.yml ansible/seal.yml
+# on that team's head node: ansible-playbook ansible/image.yml ansible/seal.yml (no -i needed)
 # in vCenter: take ONE snapshot of the powered-off builder; set worker_template in base/tofu/site.auto.tfvars
 tofu state rm module.image       # keep the image VM when this root is reused
 ```

@@ -5,8 +5,8 @@
 # node goes there. OpenTofu creates no folders here.
 
 locals {
-  team = yamldecode(file("${path.module}/team.yml"))
-  name = local.team.team_name
+  team      = yamldecode(file("${path.module}/team.yml"))
+  name      = local.team.team_name
   team_site = merge(local.site, { datastore_id = data.vsphere_datastore.team.id, mgmt_network_id = data.vsphere_network.team_mgmt.id })
 }
 
@@ -21,7 +21,7 @@ data "vsphere_network" "team" {
 }
 
 data "vsphere_network" "team_mgmt" {
-  name = local.team.head.mgmt_portgroup
+  name          = local.team.head.mgmt_portgroup
   datacenter_id = data.vsphere_datacenter.dc.id
 }
 
@@ -48,7 +48,7 @@ module "head" {
   mac_cluster = format("00:50:56:00:%02x:02", local.team.team_index)
 
   mgmt_ip      = local.team.head.mgmt_ip
-  mgmt_gateway = local.team.head.mgmt_gateway  
+  mgmt_gateway = local.team.head.mgmt_gateway
   dns_servers  = local.team.head.mgmt_dns_servers
   dns_domain   = local.team.head.mgmt_dns_domain
   cluster_ip   = local.team.network.head_ip

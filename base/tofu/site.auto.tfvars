@@ -1,7 +1,7 @@
 # Site-wide values, shared by every cluster (symlinked). CHANGE the inventory names to match vCenter.
-datacenter     = "wren-craft.net"
-datastore      = "Templates"
-resource_pool  = "Virtual Cluster Hosts/Resources"
+datacenter    = "wren-craft.net"
+datastore     = "Templates"
+resource_pool = "Virtual Cluster Hosts/Resources"
 
 base_template   = "alma98-template"
 worker_template = "hpc-worker-image-v3"

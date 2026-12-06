@@ -20,13 +20,13 @@ variable "requests" {
 }
 
 locals {
-  team     = yamldecode(file("${path.module}/../team.yml"))
-  set      = yamldecode(file("${path.module}/cluster.yml"))
-  set_dir  = basename(abspath(path.module))
+  team       = yamldecode(file("${path.module}/../team.yml"))
+  set        = yamldecode(file("${path.module}/cluster.yml"))
+  set_dir    = basename(abspath(path.module))
   set_folder = "Cluster-${trimprefix(local.set_dir, "cluster.")}"
-  set_name = "c${trimprefix(local.set_dir, "cluster.")}"
-  prefix   = "${local.team.team_name}-${local.set_name}"
-  team_site = merge(local.site, { datastore_id = data.vsphere_datastore.team.id, resource_pool_id = vsphere_resource_pool.set.id })
+  set_name   = "c${trimprefix(local.set_dir, "cluster.")}"
+  prefix     = "${local.team.team_name}-${local.set_name}"
+  team_site  = merge(local.site, { datastore_id = data.vsphere_datastore.team.id, resource_pool_id = vsphere_resource_pool.set.id })
 
   requested_vcpu = sum(concat([0], [for r in var.requests : r.count * try(local.set.classes[r.class].vcpu, 0)]))
   requested_mem  = sum(concat([0], [for r in var.requests : r.count * try(local.set.classes[r.class].mem_gb, 0)]))

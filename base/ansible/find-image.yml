@@ -1,0 +1,15 @@
+---
+# Finds the image builder from team.yml (network.image_ip), so image.yml and
+# seal.yml work for any team with no inventory file.
+- name: Find this team's image builder
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - "{{ playbook_dir }}/../team.yml"
+  tasks:
+    - name: Add the builder to the image group
+      ansible.builtin.add_host:
+        name: "{{ network.image_ip }}"
+        groups: image
+        ansible_user: root
+        ansible_ssh_private_key_file: /root/.ssh/id_ed25519

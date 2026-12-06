@@ -19,7 +19,6 @@ $targets = @(
     Get-Folder -Name HPC -NoRecursion
 )
 foreach ($t in 'TEAM-A','TEAM-B','TEAM-C') {
-  $targets += Get-Folder -Location $hpc -Name HeadNode,Clusters -NoRecursion
   $targets += Get-Datastore -Name "HPC-$t"
   $targets += Get-VDPortgroup -Name "$t-SERVERS","$t-WORKERS"
 }
