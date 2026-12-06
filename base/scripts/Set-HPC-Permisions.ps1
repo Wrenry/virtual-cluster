@@ -14,6 +14,7 @@ $need = @(
  'VirtualMachine.Config.Resource','VirtualMachine.Config.Settings','VirtualMachine.Config.Annotation',
  'VirtualMachine.Config.DiskExtend',
  'VirtualMachine.Config.Rename',
+ 'VirtualMachine.Config.SwapPlacement'
  'VirtualMachine.Interact.PowerOn','VirtualMachine.Interact.PowerOff',
  'VirtualMachine.Interact.DeviceConnection','VirtualMachine.Interact.SetCDMedia',
  'Resource.AssignVMToPool','Resource.CreatePool','Resource.EditPool','Resource.DeletePool',

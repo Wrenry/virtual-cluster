@@ -1,5 +1,6 @@
 ---
 # Run once, after image.yml, right before converting the VM to a template.
+- import_playbook: find-image.yml
 - name: Seal the golden worker image
   hosts: image
   become: true
@@ -9,7 +10,6 @@
         path: "{{ item }}"
         state: absent
       loop:
-        - import_playbook: find-image.yml
         - /etc/yum.repos.d/hpc-build.repo
         - /var/tmp/hpc-repo
 

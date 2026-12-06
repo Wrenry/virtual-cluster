@@ -1,4 +1,5 @@
 ---
+- import_playbook: find-image.yml
 - name: Build the golden worker image
   hosts: image
   become: true
@@ -7,7 +8,6 @@
   vars:
     head_repo: /srv/nfs/apps/repo
   pre_tasks:
-    - import_playbook: find-image.yml
     - name: Root SSH directory
       ansible.builtin.file:
         path: /root/.ssh
