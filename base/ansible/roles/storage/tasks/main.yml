@@ -2,6 +2,7 @@
 - name: Data disk must exist as a block device
   ansible.builtin.stat:
     path: "{{ data_disk }}"
+    follow: true
   register: disk
 
 - name: Refuse to continue if it is missing

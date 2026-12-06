@@ -5,7 +5,7 @@
   vars_files:
     - "{{ playbook_dir }}/../team.yml"
   vars:
-    data_disk: /dev/sdb
+    data_disk: /dev/disk/by-path/pci-0000:02:00.0-scsi-0:0:1:0
     data_mount: /srv/nfs
     data_label: HPCDATA
     cluster_domain: "{{ network.domain }}"
