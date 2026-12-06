@@ -5,6 +5,26 @@ function Connect-vsphere {
     Connect-VIServer -Server 172.16.202.100
 }
 
+
+$need = @(
+ 'VirtualMachine.Provisioning.Clone','VirtualMachine.Provisioning.DeployTemplate',
+ 'VirtualMachine.Inventory.CreateFromExisting','VirtualMachine.Inventory.Create','VirtualMachine.Inventory.Delete',
+ 'VirtualMachine.Config.AddNewDisk','VirtualMachine.Config.AddRemoveDevice','VirtualMachine.Config.EditDevice',
+ 'VirtualMachine.Config.AdvancedConfig','VirtualMachine.Config.CPUCount','VirtualMachine.Config.Memory',
+ 'VirtualMachine.Config.Resource','VirtualMachine.Config.Settings','VirtualMachine.Config.Annotation',
+ 'VirtualMachine.Config.DiskExtend',
+ 'VirtualMachine.Config.Rename',
+ 'VirtualMachine.Interact.PowerOn','VirtualMachine.Interact.PowerOff',
+ 'VirtualMachine.Interact.DeviceConnection','VirtualMachine.Interact.SetCDMedia',
+ 'Resource.AssignVMToPool','Resource.CreatePool','Resource.EditPool','Resource.DeletePool',
+ 'Datastore.AllocateSpace','Datastore.Browse','Datastore.FileManagement',
+ 'Network.Assign','Folder.Create','Folder.Delete'
+)
+
+$role = Get-VIRole -Name '_WREN Virtual Cluster Admin'    # or _WCN
+Set-VIRole -Role $role -AddPrivilege (Get-VIPrivilege -Id $need)
+
+
 $principal = 'VSPHERE.LOCAL\Virtual Cluster Admin'   # exactly as the Permissions tab shows it
 $role      = Get-VIRole -Name '_WREN Virtual Cluster Admin'
 $dc        = Get-Datacenter -Name 'wren-craft.net'
