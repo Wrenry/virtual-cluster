@@ -16,7 +16,6 @@ head:
   data_gb: 300
 
 network:
-  vlan_id: 51
   portgroup: TEAM-A-WORKERS
   subnet: 172.16.51.0/24
   head_ip: 172.16.51.10

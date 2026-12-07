@@ -179,7 +179,7 @@ ensure_head_key() {
 status() {
   local t s req
   for t in $(teams); do
-    say "$t  (head: $(yml "$CLUSTERS/$t/team.yml" team_name)-head, workers VLAN $(yml "$CLUSTERS/$t/team.yml" vlan_id), $(yml "$CLUSTERS/$t/team.yml" subnet))"
+    say "$t  (head: $(yml "$CLUSTERS/$t/team.yml" team_name)-head, workers port group $(yml "$CLUSTERS/$t/team.yml" portgroup), $(yml "$CLUSTERS/$t/team.yml" subnet))"
     for s in $(sets "$t"); do
       req="$CLUSTERS/$t/$s/requests.auto.tfvars.json"
       printf '  %-10s ' "$s"
@@ -201,7 +201,7 @@ Before you start, these must already exist in vCenter (the wizard checks them in
   - port groups  <TEAM>-SERVERS (head management) and <TEAM>-WORKERS (cluster VLAN)
   - tofu role permissions on all of the above (base/scripts/Set-HPC-Permisions.ps1)
 EOF
-  local TEAM NAME IDX DS SRV_PG SRV_NET MGMT_IP GW DNS1 DNS2 DOMAIN WRK_PG VLAN WRK_NET HEAD_IP IMG_IP DSTART DEND
+  local TEAM NAME IDX DS SRV_PG SRV_NET MGMT_IP GW DNS1 DNS2 DOMAIN WRK_PG WRK_NET HEAD_IP IMG_IP DSTART DEND
   ask TEAM "Team directory / vCenter folder name (e.g. TEAM-D)"
   [[ $TEAM =~ ^[A-Za-z0-9-]+$ ]] || die "Use letters, digits and dashes only."
   [ ! -e "$CLUSTERS/$TEAM" ] || die "clusters/$TEAM already exists."
@@ -226,7 +226,6 @@ EOF
   for ip in "$MGMT_IP" "$GW" "$DNS1"; do valid_ip "$ip" || die "Not an IP address: $ip"; done
 
   ask WRK_PG  "Workers port group" "$TEAM-WORKERS"
-  ask VLAN    "Workers VLAN ID" ""
   ask WRK_NET "Workers subnet (CIDR)" ""
   [[ $WRK_NET == */24 ]] || warn "Defaults below assume a /24; check every address."
   ask HEAD_IP "Head IP on the workers VLAN" "$(net24 "$WRK_NET").10"
@@ -258,7 +257,6 @@ head:
   data_gb: 300
 
 network:
-  vlan_id: $VLAN
   portgroup: $WRK_PG
   subnet: $WRK_NET
   head_ip: $HEAD_IP
