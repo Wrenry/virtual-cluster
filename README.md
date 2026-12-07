@@ -32,7 +32,7 @@ base/
 modules/vsphere/
   head/  worker/  image/
 clusters/<team>/                 # team root: one head node, one VLAN, one Slurm controller
-  team.yml                       #   name, vCenter folder, index, VLAN, port group, subnet, head node settings
+  team.yml                       #   name, vCenter folder, index, port group, subnet, head node settings
   versions.tf providers.tf site.tf site.auto.tfvars team.tf -> ../../base/tofu/...
   cluster.N/                     # worker set root: a separate workload with its own state
     cluster.yml                  #   pool and classes
