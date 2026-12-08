@@ -10,7 +10,7 @@ locals {
         mgmt = {
           match       = { macaddress = var.mac_mgmt }
           addresses   = ["${var.mgmt_ip}/24"]
-          routes = [{ to = "0.0.0.0/0", via = var.mgmt_gateway }]
+          routes      = [{ to = "0.0.0.0/0", via = var.mgmt_gateway }]
           nameservers = { addresses = var.dns_servers, search = var.dns_domain == null ? [] : [var.dns_domain] }
         }
         cluster = {

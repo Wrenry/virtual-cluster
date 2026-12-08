@@ -76,7 +76,7 @@ resource "terraform_data" "pool_guard" {
 
   lifecycle {
     precondition {
-      condition     = length(var.requests) == 0 || can(regex("^ssh-", try(local.team.head.root_pubkey, "")))
+      condition     = length(var.requests) == 0 || can(regex("^ssh-", local.head_root_pubkey))
       error_message = "Set head.root_pubkey in team.yml (cat /root/.ssh/id_ed25519.pub on the head node) before adding workers."
     }
     precondition {
@@ -103,13 +103,13 @@ module "workers" {
   for_each   = var.requests
   depends_on = [terraform_data.pool_guard]
 
-  prefix     = "${local.prefix}-${each.value.class}-${each.key}"
-  node_count = each.value.count
-  class      = local.set.classes[each.value.class]
-  folder     = vsphere_folder.set.path
-  head_root_pubkey = try(local.team.head.root_pubkey, "")
-  site       = local.team_site
-  network_id = data.vsphere_network.team.id
+  prefix           = "${local.prefix}-${each.value.class}-${each.key}"
+  node_count       = each.value.count
+  class            = local.set.classes[each.value.class]
+  folder           = vsphere_folder.set.path
+  head_root_pubkey = local.head_root_pubkey
+  site             = local.team_site
+  network_id       = data.vsphere_network.team.id
   template = {
     id        = data.vsphere_virtual_machine.worker_template[0].id
     guest_id  = data.vsphere_virtual_machine.worker_template[0].guest_id
@@ -134,4 +134,15 @@ output "workers" {
 
 output "pool_used" {
   value = "${local.requested_vcpu}/${local.set.pool.vcpu_cap} vCPU, ${local.requested_mem}/${local.set.pool.mem_gb_cap} GB"
+}
+
+
+variable "test_head_root_pubkey" {
+  type        = string
+  default     = ""
+  description = "Tests only: stands in for team.yml head.root_pubkey"
+}
+
+locals {
+  head_root_pubkey = var.test_head_root_pubkey != "" ? var.test_head_root_pubkey : try(local.team.head.root_pubkey, "")
 }

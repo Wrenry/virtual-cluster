@@ -6,7 +6,7 @@ locals {
       version = 2
       ethernets = {
         cluster = {
-          match = { macaddress = var.mac_address }
+          match       = { macaddress = var.mac_address }
           addresses   = [var.ip_cidr]
           nameservers = { addresses = [var.dns_server], search = [var.dns_domain] }
         }
@@ -21,9 +21,9 @@ locals {
       shell               = "/bin/bash"
       ssh_authorized_keys = [var.site.ssh_pubkey, var.head_root_pubkey]
     }]
-    disable_root    = false
+    disable_root        = false
     ssh_authorized_keys = [var.head_root_pubkey]
-    package_upgrade = false
+    package_upgrade     = false
   })])
 }
 
@@ -41,8 +41,8 @@ resource "vsphere_virtual_machine" "image" {
   scsi_type            = var.template.scsi_type
 
   network_interface {
-    network_id   = var.network_id
-    adapter_type = "vmxnet3"
+    network_id     = var.network_id
+    adapter_type   = "vmxnet3"
     use_static_mac = true
     mac_address    = var.mac_address
   }

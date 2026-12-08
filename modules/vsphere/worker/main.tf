@@ -58,9 +58,9 @@ resource "vsphere_virtual_machine" "worker" {
         groups              = ["wheel"]
         ssh_authorized_keys = [var.site.ssh_pubkey]
       }]
-      disable_root    = false
-      ssh_authorized_keys = [var.head_root_pubkey]   # top-level keys go to root
-      package_upgrade = false
+      disable_root        = false
+      ssh_authorized_keys = [var.head_root_pubkey] # top-level keys go to root
+      package_upgrade     = false
     })]))
     "guestinfo.userdata.encoding" = "base64"
   }

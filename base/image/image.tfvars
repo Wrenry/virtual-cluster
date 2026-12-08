@@ -1,1 +1,1 @@
-team             = "TEAM-A"
+team = "TEAM-A"
