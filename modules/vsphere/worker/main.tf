@@ -37,6 +37,12 @@ resource "vsphere_virtual_machine" "worker" {
     linked_clone  = true
   }
 
+  # A new worker_template only applies to NEW workers. Running ones keep the
+  # template they were cloned from (they are linked clones of its snapshot).
+  lifecycle {
+    ignore_changes = [clone]
+  }
+
   # cloud-init (VMware guestinfo datasource) sets the hostname. No network config
   # means DHCP on the first NIC from the head node's dnsmasq, and hpc-dhcp-refresh
   # re-registers the real name in DNS.

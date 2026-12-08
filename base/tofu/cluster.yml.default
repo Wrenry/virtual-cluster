@@ -1,5 +1,5 @@
-# One worker set (cluster.1 -> c1) under team lab: its own classes, pool and requests.
-# Its workers join the team's Slurm controller as partitions c1-<class>.
+# Default classes and pool for a new cluster (hpc-wizard copies this file and rewrites this line).
+# Its workers join the team's Slurm controller as partitions c<N>-<class>.
 # C240 M4 (2 x E5-2690 v4, 48 GB): 1 GB RAM per vCPU; every class fills the same
 # 16 vCPU / 16 GB pool. sockets: classes larger than one physical socket (14 cores)
 # get 2 so vNUMA matches the host.

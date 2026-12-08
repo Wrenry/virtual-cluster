@@ -306,16 +306,15 @@ new_set() {
   local n=1
   while [ -d "$CLUSTERS/$TEAM/cluster.$n" ]; do n=$((n + 1)); done
   local d="$CLUSTERS/$TEAM/cluster.$n"
-  mkdir -p "$d"
-  if [ -f "$DEFAULT_CLASSES" ]; then
-    cp "$DEFAULT_CLASSES" "$d/cluster.yml"
-  else
-    # Fall back to the newest existing set's classes in any team
-    local src
+  # Pick the classes source BEFORE creating anything, so a failure leaves nothing half-made
+  local src="$DEFAULT_CLASSES"
+  if [ ! -f "$src" ]; then
+    # Fall back to the newest existing cluster's classes in any team
     src=$(find "$CLUSTERS" -name cluster.yml -path '*/cluster.*/*' | sort | tail -1)
     [ -n "$src" ] || die "No cluster.yml to copy and no $DEFAULT_CLASSES."
-    cp "$src" "$d/cluster.yml"
   fi
+  mkdir -p "$d"
+  cp "$src" "$d/cluster.yml"
   sed -i "1s/.*/# One cluster (cluster.$n -> c$n) under team $TEAM: its own classes, pool and requests./" "$d/cluster.yml"
   echo '{ "requests": {} }' > "$d/requests.auto.tfvars.json"
   link_set_root "$d"

@@ -44,7 +44,7 @@ data "vsphere_network" "team" {
 
 data "vsphere_virtual_machine" "worker_template" {
   count         = length(var.requests) > 0 ? 1 : 0
-  name          = var.worker_template
+  name          = try(local.team.worker_template, var.worker_template)
   datacenter_id = data.vsphere_datacenter.dc.id
 }
 
