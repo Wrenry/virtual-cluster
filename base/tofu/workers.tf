@@ -44,7 +44,7 @@ data "vsphere_network" "team" {
 
 data "vsphere_virtual_machine" "worker_template" {
   count         = length(var.requests) > 0 ? 1 : 0
-  name          = try(local.team.worker_template, var.worker_template)
+  name          = try(local.set.worker_template, local.team.worker_template, var.worker_template)
   datacenter_id = data.vsphere_datacenter.dc.id
 }
 
@@ -64,7 +64,7 @@ resource "vsphere_folder" "set" {
 # reserve their RAM, so a non-expandable pool makes ESXi refuse to power on
 # anything past the set's mem_gb_cap.
 resource "vsphere_resource_pool" "set" {
-  name                    = "${local.team.vcenter_folder}-${local.set_folder}"
+  name                    = "${basename(local.team.vcenter_folder)}-${local.set_folder}"
   parent_resource_pool_id = local.site.resource_pool_id
   memory_reservation      = local.set.pool.mem_gb_cap * 1024
   memory_expandable       = false

@@ -196,16 +196,26 @@ new_team() {
   say "New team"
   cat <<'EOF'
 Before you start, these must already exist in vCenter (the wizard checks them in the plan):
-  - VM folders   <TEAM>/HPC/HeadNode and <TEAM>/HPC/Clusters
+  - VM folders   <folder>/HPC/HeadNode and <folder>/HPC/Clusters
+                 (<folder> is the team's folder under <datacenter>/vm, e.g. TEAM-D or DMZ/STAGING)
   - datastore    HPC-<TEAM>
   - port groups  <TEAM>-SERVERS (head management) and <TEAM>-WORKERS (cluster VLAN)
   - tofu role permissions on all of the above (base/scripts/Set-HPC-Permisions.ps1)
 EOF
-  local TEAM NAME IDX DS SRV_PG SRV_NET MGMT_IP GW DNS1 DNS2 DOMAIN WRK_PG WRK_NET HEAD_IP IMG_IP DSTART DEND
+  local TEAM NAME VFOLDER IDX DS SRV_PG SRV_NET MGMT_IP GW DNS1 DNS2 DOMAIN WRK_PG WRK_NET HEAD_IP IMG_IP DSTART DEND
   ask TEAM "Team directory / vCenter folder name (e.g. TEAM-D)"
   [[ $TEAM =~ ^[A-Za-z0-9-]+$ ]] || die "Use letters, digits and dashes only."
   [ ! -e "$CLUSTERS/$TEAM" ] || die "clusters/$TEAM already exists."
   NAME=$(tr '[:upper:]' '[:lower:]' <<<"$TEAM")
+
+  # The team's VM folder may be nested (e.g. DMZ/STAGING). Accept vCenter-style
+  # paths too (wren-craft.net\vm\DMZ\STAGING\HPC\) and keep only the part under vm/.
+  ask VFOLDER "Team VM folder under <datacenter>/vm (nested is fine, e.g. DMZ/$TEAM)" "$TEAM"
+  VFOLDER=${VFOLDER//\\//}
+  [[ $VFOLDER == */vm/* ]] && VFOLDER=${VFOLDER#*/vm/}
+  VFOLDER=${VFOLDER#/}; VFOLDER=${VFOLDER%/}; VFOLDER=${VFOLDER%/HPC}
+  [[ $VFOLDER =~ ^[A-Za-z0-9._\ /-]+$ ]] || die "Odd characters in folder path: $VFOLDER"
+  say "VMs will go in $VFOLDER/HPC/HeadNode and $VFOLDER/HPC/Clusters/Cluster-N"
 
   # team_index sets the head's static MACs, so it must be unique per site
   local used next=1
@@ -242,7 +252,7 @@ EOF
 # Clusters live in cluster.N/ next to this file and share this head and VLAN.
 # Written by hpc-wizard on $(date -u +%F).
 team_name: $NAME         # VM and Slurm cluster name prefix (lowercase, no dots)
-vcenter_folder: $TEAM    # premade team folder; VMs go in <vcenter_folder>/HPC/HeadNode and /HPC/Clusters
+vcenter_folder: $VFOLDER    # premade team folder under <datacenter>/vm (may be nested); VMs go in <vcenter_folder>/HPC/HeadNode and /HPC/Clusters
 team_index: $IDX          # unique per site; sets the head node's static MACs
 datastore: $DS
 
@@ -316,6 +326,16 @@ new_set() {
   mkdir -p "$d"
   cp "$src" "$d/cluster.yml"
   sed -i "1s/.*/# One cluster (cluster.$n -> c$n) under team $TEAM: its own classes, pool and requests./" "$d/cluster.yml"
+  if [ -z "$quiet" ]; then
+    # Deploying a new image? Pin it to this cluster only (e.g. testing v4 on STAGING).
+    local site_img img
+    site_img=$(sed -n 's/^worker_template *= *"\(.*\)".*/\1/p' "$REPO/base/tofu/site.auto.tfvars")
+    ask img "Worker image for this cluster (Enter = site default; type a new template to test it here)" "$site_img"
+    if [ "$img" != "$site_img" ]; then
+      printf '\n# This cluster only: overrides the site worker_template (new image test)\nworker_template: %s\n' "$img" >> "$d/cluster.yml"
+      say "cluster.$n will clone $img instead of $site_img"
+    fi
+  fi
   echo '{ "requests": {} }' > "$d/requests.auto.tfvars.json"
   link_set_root "$d"
   say "Created cluster c$n: clusters/$TEAM/cluster.$n (Slurm partitions c$n-<class>)"
