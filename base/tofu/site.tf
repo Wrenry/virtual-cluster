@@ -30,7 +30,8 @@ variable "admin_user" {
 }
 
 variable "operator_ssh_pubkey" {
-  type = string
+  type    = string
+  default = ""
 }
 
 data "vsphere_datacenter" "dc" {

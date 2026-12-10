@@ -56,7 +56,7 @@ resource "vsphere_virtual_machine" "worker" {
       users = [{
         name                = var.site.admin_user
         groups              = ["wheel"]
-        ssh_authorized_keys = [var.site.ssh_pubkey]
+        ssh_authorized_keys = compact([var.site.ssh_pubkey])
       }]
       disable_root        = false
       ssh_authorized_keys = [var.head_root_pubkey] # top-level keys go to root

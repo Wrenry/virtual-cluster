@@ -26,7 +26,7 @@ locals {
       name                = var.site.admin_user
       groups              = ["wheel"]
       shell               = "/bin/bash"
-      ssh_authorized_keys = [var.site.ssh_pubkey]
+      ssh_authorized_keys = compact([var.site.ssh_pubkey])
     }]
     package_upgrade = false
   })])

@@ -1,4 +1,10 @@
 ---
+- name: Hostname resolves to the cluster IPv4 (Slurm connects by name)
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '\s{{ ansible_hostname }}(\s|$)'
+    line: "{{ network.head_ip }} {{ ansible_hostname }}"
+
 - name: Install base packages
   ansible.builtin.dnf:
     name: [chrony, firewalld, bind-utils]

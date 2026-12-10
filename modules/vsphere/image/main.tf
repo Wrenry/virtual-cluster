@@ -22,7 +22,7 @@ locals {
       ssh_authorized_keys = [var.site.ssh_pubkey, var.head_root_pubkey]
     }]
     disable_root        = false
-    ssh_authorized_keys = [var.head_root_pubkey]
+    ssh_authorized_keys = compact([var.site.ssh_pubkey])
     package_upgrade     = false
   })])
 }
